@@ -1,0 +1,14 @@
+baseline_start_year: 2000
+baseline_end_year: 2025
+percentile_high: 40.0
+percentile_low: 20.0
+max_decline_pentads: 4
+min_persistence_pentads: 1
+target_horizon_days: 7
+target_horizon_pentads: 2
+root_zone_weights:
+  layer_1: 0.07
+  layer_2: 0.21
+  layer_3: 0.72
+dry_season_months: [12, 1, 2, 3, 4]
+coastal_distance_threshold_km: 35.0

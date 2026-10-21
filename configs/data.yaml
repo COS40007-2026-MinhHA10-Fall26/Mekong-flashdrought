@@ -1,0 +1,16 @@
+raw_dir: data/raw
+interim_dir: data/interim
+processed_dir: data/processed
+points_file: configs/points.csv
+start_year: 2000
+end_year: 2026
+variables:
+  - volumetric_soil_water_layer_1
+  - volumetric_soil_water_layer_2
+  - volumetric_soil_water_layer_3
+  - 2m_temperature
+  - 2m_dewpoint_temperature
+  - total_precipitation
+  - surface_solar_radiation_downwards
+  - 10m_u_component_of_wind
+  - 10m_v_component_of_wind

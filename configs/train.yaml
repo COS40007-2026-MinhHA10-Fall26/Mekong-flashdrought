@@ -1,0 +1,41 @@
+random_state: 42
+split:
+  train_years: [2000, 2014]
+  val_years: [2015, 2018]
+  test_years: [2019, 2025]
+  prospective_year: 2026
+cv:
+  n_splits: 5
+  strategy: "expanding_window"
+models:
+  logistic_regression:
+    C: 0.1
+    penalty: "l2"
+    solver: "lbfgs"
+    max_iter: 1000
+    class_weight: "balanced"
+  random_forest:
+    n_estimators: 250
+    max_depth: 10
+    min_samples_leaf: 5
+    max_features: "sqrt"
+    class_weight: "balanced_subsample"
+    n_jobs: -1
+  lightgbm:
+    n_estimators: 300
+    learning_rate: 0.03
+    max_depth: 6
+    num_leaves: 31
+    min_child_samples: 20
+    subsample: 0.8
+    colsample_bytree: 0.8
+    scale_pos_weight: 5.0
+    n_jobs: -1
+calibration:
+  method: "isotonic"
+threshold_tuning:
+  metric: "csi"
+  threshold_grid_steps: 100
+mlflow:
+  experiment_name: "flash_drought_mekong"
+  tracking_uri: "./mlruns"

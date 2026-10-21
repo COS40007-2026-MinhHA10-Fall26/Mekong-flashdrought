@@ -1,0 +1,33 @@
+# Environment & Secrets
+.env
+*.env
+.cdsapirc
+cdsapi_key*
+.venv/
+venv/
+env/
+
+# Large Datasets & Caches (Keep repo lightweight for Git)
+data/raw/*.zip
+data/interim/
+data/processed/
+data/probe/
+mlruns/
+mlflow.db
+
+# Model binaries (tracked via release/Drive/HuggingFace if needed)
+models/*.joblib
+models/*.pkl
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+
+# Jupyter
+.ipynb_checkpoints/

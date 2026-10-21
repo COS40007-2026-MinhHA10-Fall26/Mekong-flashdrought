@@ -1,0 +1,32 @@
+aggregation_windows_pentads: [1, 2, 4, 6]
+diff_windows_pentads: [1, 2]
+include_enso: true
+enso_lag_months: 1
+include_spatial_context: true
+include_temporal_cyclical: true
+feature_groups:
+  soil_moisture:
+    - rzsm_mean
+    - rzsm_pctl
+    - rzsm_diff_1p
+    - rzsm_diff_2p
+    - swvl1_mean
+  meteorological:
+    - tp_sum_1p
+    - tp_sum_2p
+    - tp_sum_4p
+    - t2m_max_1p
+    - t2m_mean_1p
+    - vpd_mean_1p
+    - ssrd_mean_1p
+    - wind_speed_mean_1p
+  climate_indices:
+    - oni_lag1
+    - oni_phase
+  spatial_temporal:
+    - lat
+    - lon
+    - dist_coast_km
+    - is_coastal
+    - pentad_sin
+    - pentad_cos

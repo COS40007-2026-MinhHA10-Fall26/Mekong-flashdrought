@@ -1,0 +1,64 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "FlashDroughtRiskPredictionsSchema",
+  "type": "object",
+  "required": [
+    "point_id",
+    "lat",
+    "lon",
+    "year",
+    "pentad",
+    "start_date",
+    "end_date",
+    "prob_flash_drought",
+    "pred_flash_drought",
+    "risk_category"
+  ],
+  "properties": {
+    "point_id": {
+      "type": "string",
+      "pattern": "^pt_[0-9]+\\.[0-9]+_[0-9]+\\.[0-9]+$"
+    },
+    "lat": {
+      "type": "number",
+      "minimum": 8.0,
+      "maximum": 11.5
+    },
+    "lon": {
+      "type": "number",
+      "minimum": 104.0,
+      "maximum": 107.5
+    },
+    "year": {
+      "type": "integer",
+      "minimum": 2000,
+      "maximum": 2026
+    },
+    "pentad": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 73
+    },
+    "start_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "end_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "prob_flash_drought": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 1.0
+    },
+    "pred_flash_drought": {
+      "type": "integer",
+      "enum": [0, 1]
+    },
+    "risk_category": {
+      "type": "string",
+      "enum": ["LOW", "MEDIUM", "HIGH"]
+    }
+  }
+}
