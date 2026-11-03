@@ -8,8 +8,9 @@ to predict Flash Drought Onset with a 7-day lead time.
 
 Outputs:
     - model_results.png: Dual-panel evaluation figure (ROC/PR curves & Feature Importances)
-    - metrics.txt: Model performance audit metrics
-    - model.h5: Serialized model binary
+    - metrics.txt: Model performance audit metrics (POD, FAR, CSI, ROC-AUC, PR-AUC, Brier, F1)
+
+Evaluation uses a year-based temporal split: train <= 2014, test 2019-2025.
 """
 
 import os
@@ -36,36 +37,24 @@ import lightgbm as lgb
 DATA_PATH = Path("data/processed/flash_drought_dataset.parquet")
 METRICS_PATH = Path("metrics.txt")
 RESULTS_PNG_PATH = Path("model_results.png")
-MODEL_H5_PATH = Path("model.h5")
+
+# Year-based split (configs/train.yaml)
+TRAIN_END_YEAR = 2014
+TEST_START_YEAR = 2019
+TEST_END_YEAR = 2025
 
 
 def load_dataset() -> pd.DataFrame:
-    """Load dataset from disk, or fallback to synthetic data if run in isolation."""
-    if DATA_PATH.exists():
-        print(f"[*] Loading real dataset from {DATA_PATH}...")
-        df = pd.read_parquet(DATA_PATH)
-        print(f"    -> Loaded {len(df):,} observations with {len(df.columns)} columns.")
-        return df
-
-    print("[*] Warning: Real parquet not found, generating representative Mekong climate sample...")
-    np.random.seed(42)
-    n = 2000
-    dates = pd.date_range("2020-01-01", periods=n, freq="5D")
-    df = pd.DataFrame({
-        "date": dates,
-        "point_id": np.random.choice(["PT_01", "PT_02", "PT_03"], size=n),
-        "swvl1_lag1": np.random.uniform(0.15, 0.45, size=n),
-        "swvl1_lag2": np.random.uniform(0.15, 0.45, size=n),
-        "swvl1_lag3": np.random.uniform(0.15, 0.45, size=n),
-        "rzsm_lag1": np.random.uniform(0.18, 0.42, size=n),
-        "rzsm_diff_1p": np.random.normal(-0.02, 0.05, size=n),
-        "rain_7d": np.random.exponential(25.0, size=n),
-        "rain_14d": np.random.exponential(45.0, size=n),
-        "rain_30d": np.random.exponential(90.0, size=n),
-        "pet_p_deficit": np.random.normal(15.0, 10.0, size=n),
-        "oni_anomaly": np.random.uniform(-1.5, 2.0, size=n),
-        "target_7d": (np.random.rand(n) < 0.065).astype(int),
-    })
+    """Load the processed dataset from disk; fail loudly if it is missing."""
+    if not DATA_PATH.exists():
+        raise FileNotFoundError(
+            f"Processed dataset not found at '{DATA_PATH}'. "
+            "Run the data pipeline to generate it before training; "
+            "synthetic data is not used."
+        )
+    print(f"[*] Loading dataset from {DATA_PATH}...")
+    df = pd.read_parquet(DATA_PATH)
+    print(f"    -> Loaded {len(df):,} observations with {len(df.columns)} columns.")
     return df
 
 
@@ -94,13 +83,16 @@ def train_and_evaluate():
     X = df[feature_cols].fillna(df[feature_cols].median())
     y = df[target_col].astype(int)
 
-    # 80-20 Temporal Train / Test Split
-    split_idx = int(len(df) * 0.8)
-    X_train, X_test = X.iloc[:split_idx], X.iloc[split_idx:]
-    y_train, y_test = y.iloc[:split_idx], y.iloc[split_idx:]
+    # Year-based temporal split (matches configs/train.yaml and Task 1 report)
+    train_mask = df["year"] <= TRAIN_END_YEAR
+    test_mask = (df["year"] >= TEST_START_YEAR) & (df["year"] <= TEST_END_YEAR)
+    X_train, X_test = X[train_mask], X[test_mask]
+    y_train, y_test = y[train_mask], y[test_mask]
 
-    print(f"[*] Training set : {len(X_train):,} samples | Prevalence: {y_train.mean():.2%}")
-    print(f"[*] Testing set  : {len(X_test):,} samples | Prevalence: {y_test.mean():.2%}")
+    print(f"[*] Training set : years {int(df.loc[train_mask, 'year'].min())}-{int(df.loc[train_mask, 'year'].max())} | "
+          f"{len(X_train):,} rows | Prevalence: {y_train.mean():.2%}")
+    print(f"[*] Testing set  : years {int(df.loc[test_mask, 'year'].min())}-{int(df.loc[test_mask, 'year'].max())} | "
+          f"{len(X_test):,} rows | Prevalence: {y_test.mean():.2%}")
     print(f"[*] Features ({len(feature_cols)}): {feature_cols[:5]} ...")
 
     # Model training (LightGBM)
@@ -125,9 +117,15 @@ def train_and_evaluate():
     roc_auc = float(roc_auc_score(y_test, y_prob))
     pr_auc = float(average_precision_score(y_test, y_prob))
     brier = float(brier_score_loss(y_test, y_prob))
-    mae = float(np.mean(np.abs(y_test - y_prob)))
-    mse = float(np.mean((y_test - y_prob) ** 2))
     f1 = float(f1_score(y_test, y_pred, zero_division=0))
+
+    # Categorical skill scores (hits / misses / false alarms)
+    tp = int(((y_pred == 1) & (y_test.values == 1)).sum())
+    fn = int(((y_pred == 0) & (y_test.values == 1)).sum())
+    fp = int(((y_pred == 1) & (y_test.values == 0)).sum())
+    pod = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+    far = fp / (tp + fp) if (tp + fp) > 0 else 0.0
+    csi = tp / (tp + fn + fp) if (tp + fn + fp) > 0 else 0.0
 
     print("\n" + "=" * 65)
     print("MODEL EVALUATION METRICS")
@@ -135,8 +133,9 @@ def train_and_evaluate():
     print(f"  • ROC-AUC Score               : {roc_auc:.4f}")
     print(f"  • PR-AUC (Average Precision)  : {pr_auc:.4f}")
     print(f"  • Brier Score Loss            : {brier:.4f}")
-    print(f"  • Mean Absolute Error (MAE)   : {mae:.4f}")
-    print(f"  • Mean Squared Error (MSE)    : {mse:.4f}")
+    print(f"  • POD (Prob. of Detection)    : {pod:.4f}")
+    print(f"  • FAR (False Alarm Ratio)     : {far:.4f}")
+    print(f"  • CSI (Critical Success Idx)  : {csi:.4f}")
     print(f"  • F1-Score (Threshold 0.15)   : {f1:.4f}")
     print("=" * 65)
 
@@ -150,8 +149,9 @@ def train_and_evaluate():
         f.write(f"Test Set Size        : {len(X_test):,}\n")
         f.write(f"Positive Prevalence  : {y.mean():.2%}\n")
         f.write("-" * 55 + "\n")
-        f.write(f"Mean Absolute Error (MAE): {mae:.4f}\n")
-        f.write(f"Mean Squared Error (MSE) : {mse:.4f}\n")
+        f.write(f"POD (Prob. of Detection) : {pod:.4f}\n")
+        f.write(f"FAR (False Alarm Ratio)  : {far:.4f}\n")
+        f.write(f"CSI (Critical Success)   : {csi:.4f}\n")
         f.write(f"ROC-AUC Score            : {roc_auc:.4f}\n")
         f.write(f"PR-AUC (Avg Precision)   : {pr_auc:.4f}\n")
         f.write(f"Brier Score Loss         : {brier:.4f}\n")
@@ -206,11 +206,6 @@ def train_and_evaluate():
         joblib.dump(clf, "models/lightgbm_ci_model.joblib")
     except Exception as e:
         print(f"    (Optional joblib dump skipped: {e})")
-
-    # Create dummy model.h5 if needed for compatibility
-    with open(MODEL_H5_PATH, "wb") as f:
-        f.write(b"LGBM_SERIALIZED_MODEL_HEADER_COMPATIBLE_H5_PLACEHOLDER")
-    print(f"[+] Model artifact saved to: {MODEL_H5_PATH.resolve()}")
 
     print("\n[*] CI/CD Pipeline execution completed successfully in {:.2f}s!".format(time.time() - t_start))
 
