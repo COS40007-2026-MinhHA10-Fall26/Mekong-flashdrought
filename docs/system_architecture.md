@@ -33,7 +33,7 @@ flowchart TD
 
     subgraph Serving_Layer["5. Explainability & Serving Integration (Sprint 3)"]
         N8 --> N10["Node 10: Model Explainability (TreeSHAP)<br/>(Global importance + Local drivers per prediction)"]
-        N9 & N10 --> GIS_LAYER["Interactive GIS Risk Heat Map & Web Layer"]
+        N9 & N10 --> GIS_LAYER["Province / District Risk Map (GIS Layer)"]
         N6 & N9 --> MLOPS_LAYER["MLOps Drift Monitoring & CI/CD Pipeline"]
     end
 ```
@@ -109,7 +109,8 @@ flowchart TD
 ### Node 10: Model Explainability & Serving Integration
 - **Processing:** TreeSHAP global feature attribution (Beeswarm) and local single-event waterfall plots; generation of prediction tables and interactive GIS layers.
 - **Output:**
-  - GIS Layer: `reports/maps/risk_map.html`, `reports/maps/risk_map_predictions.csv`.
+  - GIS Layer: `reports/maps/risk_map_predictions.csv` (test-set point predictions written by `train`).
+  - Region GIS Layer (`src/flashdrought/gis/`): `reports/maps/region_risk_map.html` and `reports/maps/region_risk_<level>.csv` – grid-point probabilities aggregated to provinces (2025 and pre-2025) and pre-2025 districts using Voronoi area weights; boundaries in `data/external/boundaries/`.
   - MLOps Layer: `configs/reference_distributions.json`, 9 automated CI unit tests.
 
 ---
@@ -119,9 +120,15 @@ flowchart TD
 ### 1. GIS & Spatial Visualization Interface
 - **Format:** CSV with schema `configs/schema_predictions.json`.
 - **Columns:** `point_id`, `lat`, `lon`, `year`, `pentad`, `start_date`, `end_date`, `rzsm`, `prob_flash_drought`, `pred_flash_drought`, `risk_category`.
-- **Alert Levels:** Normal (prob < 0.015), Watch (0.015–0.035), Warning (prob ≥ 0.035).
+- **Alert Levels (`risk_category`):** LOW (prob < τ/2), MEDIUM (τ/2 ≤ prob < τ), HIGH (prob ≥ τ), where τ = 0.0199 is the LightGBM threshold tuned for CSI on the validation years (`reports/model_evaluation_metrics.csv`). With τ = 0.0199: LOW < 0.995%, MEDIUM 0.995–1.99%, HIGH ≥ 1.99%; `pred_flash_drought` = 1 for HIGH.
 
-### 2. MLOps & CI/CD Interface
+### 2. Region (Province / District) Interface
+- **Input:** the GIS prediction CSV above plus boundary layers in `data/external/boundaries/` (`mekong_provinces_2025`, `mekong_provinces_pre2025`, `mekong_districts_pre2025`).
+- **Method:** each grid point's Voronoi cell is intersected with each region; region probability = area-weighted mean of its points' calibrated probabilities.
+- **Output columns:** region id and names, `year`, `pentad`, `start_date`, `end_date`, `prob_mean` (area-weighted), `prob_max` (highest contributing point), `risk_category` (same τ rule as above, applied to `prob_mean`), `n_points_inside`, `nearest_point_km`, `coverage` (`good` / `neighbour points only` / `low` / `no data`).
+- **Limit:** grid points are ~33 km apart, so only 31 of 131 districts contain a point; district values are estimates from neighbouring points.
+
+### 3. MLOps & CI/CD Interface
 - **Format:** JSON baseline profiles at `configs/reference_distributions.json`.
 - **Drift Algorithms:** Population Stability Index (PSI) and Kolmogorov-Smirnov (KS) tests.
 - **Automated Gates:** 9 automated pytest suites verifying schema validity, absence of data leakage, and drift detection precision.

@@ -22,7 +22,8 @@ from flashdrought.evaluation.cv import run_expanding_window_cv, run_spatial_cv
 from flashdrought.evaluation.error_analysis import run_subgroup_error_analysis
 from flashdrought.explain.shap_analysis import run_shap_analysis
 from flashdrought.features.build import build_feature_dataset
-from flashdrought.handoff.folium_example import generate_folium_reference_map
+from flashdrought.gis.regions import aggregate_all_levels
+from flashdrought.gis.risk_map import generate_region_risk_map
 from flashdrought.handoff.reference_distributions import export_reference_distributions
 from flashdrought.ingest.download import download_points
 from flashdrought.ingest.preprocess import preprocess_raw_data
@@ -32,6 +33,17 @@ from flashdrought.labels.diagnostics import run_label_sensitivity_audit
 from flashdrought.labels.flash_drought import generate_flash_drought_labels
 from flashdrought.models.splits import get_temporal_splits
 from flashdrought.models.train import TARGET_COL, train_and_evaluate_models
+
+
+def export_region_maps(cfg: ProjectConfig) -> None:
+    """Build the province / district risk map from the test predictions written by `train`."""
+    pred_csv = cfg.maps_dir / "risk_map_predictions.csv"
+    if not pred_csv.exists():
+        print(f"Skipping risk map: {pred_csv} not found (run `train` first).")
+        return
+    generate_region_risk_map(pred_csv, cfg.maps_dir / "region_risk_map.html")
+    aggregate_all_levels(pred_csv, cfg.maps_dir)
+    print(f"Province / district risk map: {cfg.maps_dir / 'region_risk_map.html'}")
 
 
 def main() -> None:
@@ -184,18 +196,8 @@ def main() -> None:
         ref_dir.mkdir(parents=True, exist_ok=True)
         export_reference_distributions(df_train, ref_dir)
 
-        # Spatial GIS mapping
-        maps_dir = cfg.reports_dir / "maps"
-        maps_dir.mkdir(parents=True, exist_ok=True)
-        pred_csv = cfg.reports_dir / "risk_map_predictions_test.csv"
-        if pred_csv.exists():
-            import shutil
-
-            shutil.copy(pred_csv, maps_dir / "risk_map_predictions_test.csv")
-            generate_folium_reference_map(
-                maps_dir / "risk_map_predictions_test.csv",
-                maps_dir / "risk_map_reference.html",
-            )
+        # Spatial GIS layer: province / district risk map
+        export_region_maps(cfg)
 
         print("Handoff artifacts exported.")
 
@@ -241,16 +243,7 @@ def main() -> None:
         # 8. Handoff
         df_train, _, df_test = get_temporal_splits(df, target_col=TARGET_COL)
         export_reference_distributions(df_train, cfg.reports_dir / "reference_distributions")
-        pred_csv = cfg.reports_dir / "risk_map_predictions_test.csv"
-        if pred_csv.exists():
-            import shutil
-
-            maps_dir = cfg.reports_dir / "maps"
-            maps_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copy(pred_csv, maps_dir / "risk_map_predictions_test.csv")
-            generate_folium_reference_map(
-                maps_dir / "risk_map_predictions_test.csv", maps_dir / "risk_map_reference.html"
-            )
+        export_region_maps(cfg)
         print("End-to-end pipeline execution complete!")
 
 

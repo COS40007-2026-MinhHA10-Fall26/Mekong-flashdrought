@@ -65,7 +65,7 @@ The AI/ML subsystem follows a modular 5-stage architecture:
        ▼
 5. EXPLAINABILITY & SYSTEM INTEGRATION
    • TreeSHAP attribution: Global feature rankings and local single-event waterfall plots
-   • Spatial GIS Layer: Prediction datasets + Interactive Leaflet risk heat map (reports/maps/)
+   • Spatial GIS Layer: Prediction datasets + province / district risk map (reports/maps/)
    • MLOps & CI/CD Layer: Baseline reference distributions + 9 automated unit tests
 ```
 
@@ -112,9 +112,9 @@ The models were evaluated on 7.75 years of held-out test data (19,074 samples) c
 ## 5. Serving & System Integration
 
 ### 1. Spatial Visualization Layer (`reports/maps/`)
-- **Interactive Risk Map:** `reports/maps/risk_map.html` (Leaflet map rendering color-coded risk markers: Normal, Watch, Warning).
 - **Inference Dataset:** `reports/maps/risk_map_predictions.csv` (19,176 test observations with coordinates, dates, root-zone moisture, risk probabilities, and alert levels).
 - **Data Schema:** `configs/schema_predictions.json` (JSON schema governing prediction table validation).
+- **Province / District Risk Map:** `reports/maps/region_risk_map.html` shows the same predictions on administrative borders with a pentad slider and three levels: 6 provinces (since the 1 July 2025 merger), 13 provinces and 131 districts (before July 2025, matching the study period). Each region's probability is the area-weighted average of its nearest grid points; every region also reports its grid-point coverage. Code in `src/flashdrought/gis/`, boundaries in `data/external/boundaries/` (sources and licence in its README). Region tables: `reports/maps/region_risk_<level>.csv`.
 
 ### 2. MLOps Monitoring & CI/CD Layer (`configs/` & `tests/`)
 - **Baseline Feature Profiles:** `configs/reference_distributions.json` and `.csv` (training set distributions for real-time inference drift detection).
@@ -143,6 +143,7 @@ ai_ml/
 │   ├── schema_predictions.json    # JSON schema for risk predictions
 │   └── reference_distributions.json # Baseline feature distributions for drift monitoring
 ├── data/                          # Clean data store
+│   ├── external/boundaries/       # Province & district borders (geoBoundaries / OCHA, CC BY 3.0 IGO)
 │   ├── raw/                       # Download manifest and station archives
 │   ├── interim/                   # Aggregated daily & pentad time series
 │   └── processed/                 # Compiled feature dataset (66,198 rows)
@@ -163,9 +164,10 @@ ai_ml/
 │   └── 00_master_pipeline.ipynb   # Executed master pipeline (Data -> Train -> SHAP)
 ├── reports/                       # Visualizations, maps and metric tables
 │   ├── figures/                   # 11 publication-grade PNG figures
-│   ├── maps/                      # Interactive Leaflet risk map & prediction CSV
-│   │   ├── risk_map.html
-│   │   └── risk_map_predictions.csv
+│   ├── maps/                      # Prediction CSV & province / district risk map
+│   │   ├── risk_map_predictions.csv
+│   │   ├── region_risk_map.html   # Province / district risk map
+│   │   └── region_risk_*.csv      # Region-level probabilities per pentad
 │   └── *.csv                      # Evaluation, CV, bootstrap, and subgroup metrics
 ├── src/flashdrought/              # Modular Python library package
 │   ├── config.py                  # Project path management
@@ -176,7 +178,8 @@ ai_ml/
 │   ├── features/                  # 24 leakage-free feature calculators
 │   ├── models/                    # Model training, baselines, and calibration
 │   ├── evaluation/                # Contingency metrics, temporal CV, spatial CV
-│   └── explain/                   # TreeSHAP global & local waterfall attribution
+│   ├── explain/                   # TreeSHAP global & local waterfall attribution
+│   └── gis/                       # Province / district aggregation & region risk map
 └── tests/                         # Pytest test suite (9 automated unit tests)
 ```
 
@@ -204,7 +207,13 @@ pytest -v tests/
 ```
 *Expected result:* `9 passed`
 
-### 3. Code Style & Linting
+### 3. Province / District Risk Map
+```bash
+python -m flashdrought.gis.risk_map      # writes reports/maps/region_risk_map.html + region_risk_<level>.csv
+python -m flashdrought.gis.boundaries    # optional: rebuild data/external/boundaries from the public sources
+```
+
+### 4. Code Style & Linting
 ```bash
 ruff check src tests
 ```
