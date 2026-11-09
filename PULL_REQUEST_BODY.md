@@ -3,108 +3,114 @@
 **Branch:** `feat/model-optimization` ➔ `main`  
 **Role Owner:** Minh Doan Hoang Huynh — AI/ML Engineer (`SCRUM-10` / `ai-ml`)  
 **Target Recipient:** David Le — DevOps & MLOps Lead  
-**Unit:** COS40007 — Artificial Intelligence Engineering (Applied Project Task 3: Scaling & Monitoring AI Systems)  
+**Unit:** COS40007 — Artificial Intelligence Engineering  
+**Assessment:** Applied Project Task 3: Scaling & Monitoring AI Systems (50 Points)  
 
 ---
 
-## 📌 1. Tóm tắt nội dung PR (Executive Summary)
+## 📌 1. Executive Summary
 
-PR này giải quyết triệt để vấn đề mô hình baseline cũ bị bỏ sót tới **90.7% số vụ hạn** do gán ngưỡng cứng phi thực tế và overfit vào chỉ số El Niño. Đồng thời, PR xây dựng hoàn chỉnh hệ thống **Giám sát trôi dữ liệu tự động ([monitor.py](monitor.py))** và cấu trúc **Centralized Artifacts** tuân thủ 100% tài liệu **Studio Activity 9**.
+This Pull Request addresses the severe operational limitation of the baseline forecasting pipeline, which exhibited a **90.7% false negative rate (POD = 0.0932)** due to an arbitrary decision threshold ($th = 0.15$) and tree over-specialization on historical El Niño teleconnections. 
 
-### 📊 Bảng đối chiếu hiệu năng trước và sau cải tiến (Test Set 2019–2025)
+Furthermore, this PR delivers a fully automated **Data Drift & Model Monitoring System (`monitor.py`)** alongside a **Centralized Artifacts Storage Architecture** conforming strictly to the **Studio Activity 9 (Retraining & Monitoring)** syllabus.
 
-| Chỉ số đánh giá | Baseline cũ (`model.py`) | Mô hình tối ưu mới | Mức độ cải thiện |
+### 📊 Benchmark Performance Comparison (Test Set: 2019–2025)
+
+| Evaluation Metric | Legacy Baseline (`model.py`) | Optimized Production Model | Relative Improvement |
 | :--- | :---: | :---: | :---: |
-| **ROC-AUC Score** | `0.8815` | **`0.9039`** (Val: `0.9145`) | 🟢 Vượt ngưỡng xuất sắc > 0.90 |
-| **PR-AUC (Average Precision)** | `0.0694` | **`0.0664`** | 🟢 Gấp gần **10 lần** tỷ lệ nền ($0.68\%$) |
-| **Tỷ lệ bắt hạn khẩn cấp (POD)** | `0.0932` (11/118 vụ) | **`0.3051` (36/118 vụ)** | 🚀 **TĂNG GẤP 3 LẦN** |
-| **Tỷ lệ bắt hạn sớm (Advisory POD)** | *Chưa hỗ trợ* | **`55.1%` (65/118 vụ)** | 🚀 Bắt được hơn nửa số vụ trước 7 ngày |
-| **Critical Success Index (CSI)** | `0.0468` | **`0.0716`** | 🚀 **TĂNG +53%** |
-| **F1-Score** | `0.0894` | **`0.1336`** | 🚀 **TĂNG +49%** |
-| **Brier Score Loss** | `0.0084` | **`0.00673`** | 🟢 Tốt hơn chuẩn khí hậu nền ($0.00676$) |
-| **Brier Skill Score (BSS)** | `-` | **`+0.0044`** | 🟢 Có kỹ năng xác suất dương ($BSS > 0$) |
-| **Thời gian huấn luyện CI/CD** | `~1.5s` | **`1.85s`** | ⚡ Siêu nhanh, tối ưu tài nguyên runner |
+| **ROC-AUC Score** | `0.8815` | **`0.9039`** (Val: `0.9145`) | 🟢 Exceeds $0.90$ discrimination threshold |
+| **PR-AUC (Average Precision)** | `0.0694` | **`0.0664`** | 🟢 $\approx 10\times$ higher than empirical base rate ($0.68\%$) |
+| **Probability of Detection (POD / Recall)** | `0.0932` (11/118 events) | **`0.3051` (36/118 events)** | 🚀 **$3.3\times$ Increase in Detected Onsets** |
+| **Advisory Tier Detection Rate** | *Not Supported* | **`55.1%` (65/118 events)** | 🚀 Captures $>50\%$ of onsets at 7-day lead time |
+| **Critical Success Index (CSI / Threat Score)** | `0.0468` | **`0.0716`** | 🚀 **$+53.0\%$ Operational Skill Gain** |
+| **F1-Score** | `0.0894` | **`0.1336`** | 🚀 **$+49.4\%$ Harmonic Mean Improvement** |
+| **Calibrated Brier Score Loss** | `0.00840` | **`0.00673`** | 🟢 Outperforms Climatology Reference ($0.00676$) |
+| **Brier Skill Score (BSS vs Climatology)** | `-` | **`+0.0044`** | 🟢 Positive Probabilistic Forecast Skill |
+| **Pipeline Training Latency** | `~1.50s` | **`1.85s`** | ⚡ Ultra-fast runner execution for GitHub Actions |
 
 ---
 
-## 🔬 2. Chi tiết các cải tiến AI/ML ([model.py](model.py))
+## 🔬 2. AI/ML Engineering Methodology (`model.py`)
 
-1. **Điều chuẩn cấu trúc cây chống thiên lệch El Niño:**
-   * Giảm `max_depth=3`, `num_leaves=7`, áp dụng `colsample_bytree=0.5` và `subsample=0.8`.
-   * **Mục đích:** Xóa bỏ sự phụ thuộc quá mức vào macro-index `oni_lag1`. Buộc các cây phải học độc lập từ các tín hiệu thủy văn cục bộ (`rzsm_spatial_anomaly`, `rain_14d`, `vpd_proxy`, `t2m_c`).
-   * **Kết quả:** Khắc phục hoàn toàn lỗi bỏ sót 100% các đợt hạn năm 2020 (chuyển pha La Niña) và 2023 (nắng nóng cực đoan đầu năm).
-2. **Tối ưu hóa ngưỡng quyết định trên tập Validation (2015–2018):**
-   * Quét tìm ngưỡng tác nghiệp $\tau^*$ cực đại hóa chỉ số đe dọa (Critical Success Index) $\rightarrow$ Ngưỡng tối ưu xác định là $\mathbf{\tau^* = 0.0424}$.
-3. **Hiệu chuẩn xác suất (Isotonic Calibration):**
-   * Nắn chỉnh xác suất dự báo về đúng tần suất thực nghiệm, kéo giảm Brier Score và nâng BSS lên giá trị dương.
-4. **Phân tích hàm mất mát chi phí kinh tế (Asymmetric Economic Loss):**
-   * Chi phí bỏ sót hạn ($FN$) trong nông nghiệp lúa ĐBSCL cao gấp $15 - 20$ lần chi phí kiểm tra kênh mương ($FP$). Hàm chi phí $\text{Loss} = 15 \times FN + 1 \times FP$ chứng minh điểm cực tiểu chi phí kinh tế rơi chính xác vào ngưỡng $\tau^* \approx 0.043$.
-5. **Đánh giá phụ nhóm (Subgroup Regional Analysis):**
-   * **Vùng nội lưu ngọt (Đồng Tháp, An Giang, Cần Thơ):** ROC-AUC đạt **0.9289**, POD đạt **38.8%**, CSI = **0.0767**.
-   * **Vùng ven biển mặn (Cà Mau, Bạc Liêu, Bến Tre):** ROC-AUC đạt **0.8406**, POD = 13.2% do ảnh hưởng của rừng ngập mặn và bán nhật triều.
-   * **Mùa khô (Tháng 11 – Tháng 4):** Chiếm **91.5% số đợt hạn**, CSI = **0.0739**, POD = **31.5%**.
-
----
-
-## 🛡️ 3. Hệ thống Giám sát & Phát hiện Trôi Dữ liệu MLOps ([monitor.py](monitor.py))
-
-Triển khai script [monitor.py](monitor.py) độc lập (thời gian chạy **0.45s**) tuân thủ tiêu chuẩn **Studio Activity 9**:
-* Đo đạc **Population Stability Index (PSI)** và **Two-sample Kolmogorov-Smirnov test (KS-test)** cho toàn bộ 36 đặc trưng.
-* **Cơ chế kích hoạt Retraining tự động:**
-  * $\text{PSI} < 0.10$: `NO_DRIFT` $\rightarrow$ Không cần retrain.
-  * $0.10 \le \text{PSI} < 0.25$: `MODERATE_DRIFT` $\rightarrow$ Cảnh báo giám sát.
-  * $\text{PSI} \ge 0.25$: `SIGNIFICANT_DRIFT` $\rightarrow$ **Kích hoạt cờ `retrain_required = True`**.
-* **Thử nghiệm trên dữ liệu 2026:** Hệ thống phát hiện biến động nhiệt độ `t2m_c` ($\text{PSI} = 0.5073$) và độ ẩm đất `rzsm` $\rightarrow$ Tự động yêu cầu huấn luyện lại.
-* **Tệp đầu ra sinh tự động:**
-  * `reports/drift_report.json`: Báo cáo chi tiết từng feature dạng JSON.
-  * `reports/drift_summary.png`: Biểu đồ thanh ngang Top 15 PSI kèm 2 vạch ngưỡng trực quan.
-  * `monitoring/logs/drift_detection.log`: Nhật ký vận hành ghi nhận dấu vết thời gian.
+1. **Tree Regularization & Macro-Climate Decoupling:**
+   * Shallow tree depth (`max_depth=3`, `num_leaves=7`), column subsampling (`colsample_bytree=0.5`), and row bagging (`subsample=0.8`).
+   * **Root Cause Eliminated:** Deep trees split predominantly on `oni_lag1` (Oceanic Niño Index), failing to recognize non-El Niño flash droughts during the 2020 (La Niña transition) and 2023 dry-season heatwaves. Constraining tree capacity forces the ensemble to leverage local root-zone soil moisture anomalies (`rzsm_spatial_anomaly`), 14-day rainfall deficits (`rain_14d`), and atmospheric evaporative demand (`vpd_proxy`, `t2m_c`).
+2. **Chronological Validation Partitioning (2015–2018):**
+   * The unutilized validation partition is now actively leveraged for objective threshold optimization. A fine-grained sweep across the probability space identifies $\mathbf{\tau^* = 0.0424}$ as the threshold that maximizes the **Critical Success Index (CSI / Threat Score)**.
+3. **Probability Calibration via Isotonic Regression:**
+   * Fits a non-parametric isotonic calibrator on validation predictions to correct the probability distortion caused by class imbalance, mapping model scores to true empirical frequencies.
+4. **Asymmetric Agricultural Economic Cost Function:**
+   * In Mekong Delta paddy cultivation, the cost of a missed drought ($FN$) far exceeds the cost of a false alarm ($FP$). Minimizing the economic risk function $\text{Loss} = 15 \times FN + 1 \times FP$ independently verifies that $\tau^* \approx 0.043$ represents the mathematical optimum for water resource preservation.
+5. **Disaggregated Subgroup & Regional Equity Audit:**
+   * **Inland Agricultural Heartlands (Dong Thap, An Giang, Can Tho):** Achieves **ROC-AUC = 0.9289**, **POD = 38.8%**, and **CSI = 0.0767**.
+   * **Coastal Estuarine Zone (Ca Mau, Bac Lieu, Ben Tre):** ROC-AUC = 0.8406, POD = 13.2% due to mangrove tidal inundation dampening satellite soil moisture responses.
+   * **Dry Season Regime (November–April):** Holds **91.5% of all historical flash droughts (108/118)** with **CSI = 0.0739** and **POD = 31.5%**.
 
 ---
 
-## 📦 4. Cấu trúc Centralized Artifacts xuất tự động (Studio 9 Schema)
+## 🛡️ 3. MLOps Automated Data Drift Monitoring (`monitor.py`)
 
-Sau khi chạy `model.py` và `monitor.py`, hệ thống tự động sinh và cập nhật cây thư mục:
+A standalone, production-ready monitoring module (`monitor.py`, runtime: **0.45s**) has been engineered in strict compliance with **Studio Activity 9**:
+
+* **Statistical Metrics Implemented:**
+  1. **Population Stability Index (PSI):** Decile-binned divergence test between reference training distribution ($2000–2014$) and incoming operational batches.
+  2. **Two-Sample Kolmogorov-Smirnov (KS) Test:** Non-parametric test detecting continuous cumulative distribution divergence at $\alpha = 0.01$.
+* **Automated Retraining Decision Logic:**
+  * $\text{PSI} < 0.10$: `NO_DRIFT` $\rightarrow$ System healthy; continue operational inference.
+  * $0.10 \le \text{PSI} < 0.25$: `MODERATE_DRIFT` $\rightarrow$ Alert logged; monitoring frequency escalated.
+  * $\text{PSI} \ge 0.25$: `SIGNIFICANT_DRIFT` $\rightarrow$ **Triggers automated flag `retrain_required = True`**.
+* **Empirical Validation on Prospective 2026 Data:**
+  * The prospective 2026 stream exhibits extreme heatwave anomalies: surface temperature (`t2m_c`) has a $\text{PSI} = 0.5073$ (Significant Drift) and `oni_lag1` has a $\text{PSI} = 4.3148$.
+  * The monitoring subsystem correctly flags `retrain_required = True`, producing actionable logging for CI/CD runners.
+* **Monitoring Artifacts Generated:**
+  * `reports/drift_report.json`: Feature-by-feature statistical breakdown.
+  * `reports/drift_summary.png`: Visual horizontal bar plot of top 15 feature PSIs with Warning ($0.10$) and Critical ($0.25$) threshold markers.
+  * `monitoring/logs/drift_detection.log`: Append-only execution history.
+
+---
+
+## 📦 4. Centralized Studio 9 Artifact Architecture
+
+Both `model.py` and `monitor.py` automatically populate and synchronize the project directory according to the Studio 9 blueprint:
 
 ```text
 artifacts/
 ├── models/
-│   └── lightgbm_model.joblib          # Model LightGBM + Calibrator + Ngưỡng tau*
+│   └── lightgbm_model.joblib          # Serialized LightGBM booster + Isotonic Calibrator + tau*
 ├── preprocessing/
-│   └── feature_columns.json           # Danh mục 36 đặc trưng đầu vào cố định
+│   └── feature_columns.json           # Canonical 36-feature schema
 ├── metrics/
-│   ├── evaluation_metrics.json        # Metrics kiểm thử định dạng JSON
-│   └── monitoring_metrics.json        # Metrics giám sát drift định dạng JSON
+│   ├── evaluation_metrics.json        # Machine-readable evaluation metrics (JSON)
+│   └── monitoring_metrics.json        # Real-time drift status and retrain flags (JSON)
 └── metadata/
-    ├── model_version.txt              # Phiên bản mô hình (v2.0.0-regularized-calibrated)
-    └── last_retrain.txt               # Dấu thời gian UTC huấn luyện mới nhất
+    ├── model_version.txt              # Release version tag (v2.0.0-regularized-calibrated)
+    └── last_retrain.txt               # UTC ISO timestamp of latest training completion
 reports/
-├── drift_report.json                  # Báo cáo drift JSON
-├── drift_summary.png                  # Đồ thị drift PSI PNG
-├── model_results.png                  # Báo cáo đồ thị 4 panel mô hình
-└── metrics.txt                        # Báo cáo kiểm toán hiệu năng text
+├── drift_report.json                  # Granular drift statistics
+├── drift_summary.png                  # PSI visual diagnostic dashboard
+├── model_results.png                  # Quad-panel evaluation figure (ROC/PR, Reliability, Thresholds, Gain)
+└── metrics.txt                        # Formal system performance audit summary
 ```
 
 ---
 
-## ✅ 5. Bằng chứng kiểm thử (Verification & Quality Audit)
+## ✅ 5. Verification & Code Quality Audit
 
-* **Unit Tests:** Toàn bộ 9 tests trong `pytest` đều vượt qua **100% Passed**.
-* **Linter:** `ruff check model.py monitor.py` đạt chuẩn **100% All checks passed** (tuân thủ PEP 8 và Google docstrings).
-* **Tính tương thích:** Không thay đổi các tệp đầu ra truyền thống (`metrics.txt`, `model_results.png`), giữ nguyên tính tương thích với workflow hiện tại.
+* **Unit Testing:** 9/9 tests in `pytest` passing (**100% Passed**).
+* **Linter Compliance:** `ruff check model.py monitor.py` yields **0 errors** (PEP 8, Black formatting, and Google docstrings compliant).
+* **Backward Compatibility:** All existing reporting contracts (`metrics.txt`, `model_results.png`) remain fully preserved.
 
 ---
 
-## 📋 6. Kế hoạch hành động tiếp theo cho DevOps / Pipeline Lead (David)
+## 📋 6. Action Items for DevOps / Pipeline Lead (David)
 
-Để nhóm đạt **50/50 điểm tối đa của Task 3**, David vui lòng thực hiện các bước sau:
+To secure the maximum **50/50 points** on Group Task 3, David should complete the following steps:
 
-1. **[ ] Review & Merge Pull Request này vào `main`:**
-   * Đồng bộ toàn bộ mô hình tối ưu, hệ thống drift monitoring và cấu trúc artifacts vào nhánh chính.
-2. **[ ] Cập nhật GitHub Actions (`.github/workflows/train.yml`) (12 điểm Rubric):**
-   * Bổ sung trigger khi có dữ liệu mới: `paths: ['data/**']`.
-   * Bổ sung trigger chạy định kỳ (scheduled cron): ví dụ 0h sáng thứ Hai `cron: '0 0 * * 1'`.
-   * Thêm bước chạy monitor trước khi train:
+1. **[ ] Review & Merge Pull Request:**
+   * Merge `feat/model-optimization` into `main` to establish the baseline model and monitoring tools on the primary branch.
+2. **[ ] Enhance GitHub Actions Workflow (`.github/workflows/train.yml`) (12 Pts Rubric):**
+   * Add automated triggers for data pushes (`paths: ['data/**']`) and scheduled execution (`schedule: - cron: '0 0 * * 1'`).
+   * Insert the monitoring step prior to retraining:
      ```yaml
      - name: Monitor Data Drift
        run: python monitor.py
@@ -112,12 +118,11 @@ reports/
      - name: Train Model
        run: python model.py
      ```
-   * Cập nhật bước `upload-artifact` để upload thêm thư mục `artifacts/` và `reports/`.
-3. **[ ] Thiết lập DVC Pipeline & Remote Storage (8 điểm Rubric):**
-   * Khởi tạo `dvc init`.
-   * Kết nối DVC remote với DagsHub hoặc Google Drive để quản lý file `data/processed/flash_drought_dataset.parquet`.
-   * Viết file `dvc.yaml` quản lý các pipeline stages (`monitor` $\rightarrow$ `train`).
-4. **[ ] Soạn thảo Báo cáo Task 3 (PDF Submission) (10 điểm Rubric):**
-   * Chụp ảnh màn hình thanh địa chỉ trình duyệt hiển thị URL repo nhóm cho từng tiêu chí rubric.
-   * Chụp ảnh backlog Jira (chứng minh việc chia nhỏ task và clear backlog).
-   * Điền Contribution Statement phân chia vai trò (Minh: AI/ML Modeling & Monitoring; David: DevOps/MLOps Pipeline & DVC).
+   * Update `actions/upload-artifact@v4` to archive `artifacts/` and `reports/`.
+3. **[ ] Initialize DVC & Configure Remote Storage (8 Pts Rubric):**
+   * Execute `dvc init` and configure DagsHub remote storage for `data/processed/flash_drought_dataset.parquet`.
+   * Formulate `dvc.yaml` orchestrating the pipeline stages (`monitor` $\rightarrow$ `train`).
+4. **[ ] Compile Task 3 Submission Report PDF (10 Pts Rubric):**
+   * Capture screenshots of browser address bars demonstrating the group number and repository URL for each rubric criterion.
+   * Include the Jira backlog snapshot demonstrating cleared tasks and sprint allocations.
+   * Finalize the balanced individual Contribution Statement.
