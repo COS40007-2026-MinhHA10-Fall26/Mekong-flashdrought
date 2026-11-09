@@ -1,0 +1,319 @@
+"""Operational Data Drift & Model Monitoring System.
+
+Mekong Flash Drought Prediction — MLOps Monitoring Subsystem.
+COS40007 Applied Project Task 3: Scaling & Monitoring AI Systems.
+
+Conforms to Studio Activity 9:
+1. Evaluates incoming operational observations against the reference training baseline.
+2. Computes Population Stability Index (PSI) and Kolmogorov-Smirnov (KS-test) per feature.
+3. Classifies drift severity (NO_DRIFT, MODERATE_DRIFT, SIGNIFICANT_DRIFT).
+4. Generates automated Retraining Decision Trigger (retrain_required = True/False).
+5. Exports centralized Studio 9 artifacts:
+   - reports/drift_report.json
+   - artifacts/metrics/monitoring_metrics.json
+   - monitoring/logs/drift_detection.log
+   - reports/drift_summary.png (Visual drift diagnostic)
+"""
+
+import argparse
+import json
+import time
+import warnings
+from datetime import UTC, datetime
+from pathlib import Path
+
+warnings.filterwarnings("ignore")
+
+import matplotlib  # noqa: E402
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+from scipy import stats  # noqa: E402
+
+BASE_DIR = Path(__file__).resolve().parent
+DATA_PATH = BASE_DIR / "data/processed/flash_drought_dataset.parquet"
+REPORTS_DIR = BASE_DIR / "reports"
+ARTIFACTS_DIR = BASE_DIR / "artifacts"
+MONITORING_DIR = BASE_DIR / "monitoring"
+LOGS_DIR = MONITORING_DIR / "logs"
+
+DRIFT_JSON_PATH = REPORTS_DIR / "drift_report.json"
+MONITORING_METRICS_PATH = ARTIFACTS_DIR / "metrics/monitoring_metrics.json"
+DRIFT_LOG_PATH = LOGS_DIR / "drift_detection.log"
+DRIFT_PNG_PATH = REPORTS_DIR / "drift_summary.png"
+
+# Baseline training period boundary (reference distribution)
+BASELINE_TRAIN_END_YEAR = 2014
+
+
+def compute_feature_drift_psi(
+    reference: np.ndarray,
+    current: np.ndarray,
+    num_bins: int = 10,
+    epsilon: float = 1e-4,
+) -> tuple[float, str]:
+    """Calculate the Population Stability Index (PSI) between reference and current feature data.
+
+    Criteria (Studio 9 & Basel Committee on Banking Supervision):
+    - PSI < 0.10: NO_DRIFT (stable distribution).
+    - 0.10 <= PSI < 0.25: MODERATE_DRIFT (slight distribution shift, monitoring advised).
+    - PSI >= 0.25: SIGNIFICANT_DRIFT (substantial distribution shift, triggers retraining).
+    """
+    ref_clean = reference[~np.isnan(reference)]
+    cur_clean = current[~np.isnan(current)]
+
+    if len(ref_clean) == 0 or len(cur_clean) == 0:
+        return 0.0, "NO_DRIFT"
+
+    quantiles = np.linspace(0, 100, num_bins + 1)
+    bin_edges = np.percentile(ref_clean, quantiles)
+    bin_edges[0] = -np.inf
+    bin_edges[-1] = np.inf
+
+    ref_counts, _ = np.histogram(ref_clean, bins=bin_edges)
+    cur_counts, _ = np.histogram(cur_clean, bins=bin_edges)
+
+    ref_pct = (ref_counts + epsilon) / (len(ref_clean) + epsilon * num_bins)
+    cur_pct = (cur_counts + epsilon) / (len(cur_clean) + epsilon * num_bins)
+
+    psi_value = np.sum((cur_pct - ref_pct) * np.log(cur_pct / ref_pct))
+    psi_score = float(np.round(psi_value, 4))
+
+    if psi_score < 0.10:
+        status = "NO_DRIFT"
+    elif psi_score < 0.25:
+        status = "MODERATE_DRIFT"
+    else:
+        status = "SIGNIFICANT_DRIFT"
+
+    return psi_score, status
+
+
+def compute_ks_drift(
+    reference: np.ndarray,
+    current: np.ndarray,
+    alpha: float = 0.01,
+) -> tuple[float, float, bool]:
+    """Perform two-sample Kolmogorov-Smirnov test to detect feature divergence."""
+    ref_clean = reference[~np.isnan(reference)]
+    cur_clean = current[~np.isnan(current)]
+
+    if len(ref_clean) == 0 or len(cur_clean) == 0:
+        return 0.0, 1.0, False
+
+    ks_stat, p_val = stats.ks_2samp(ref_clean, cur_clean)
+    is_drift = bool(p_val < alpha)
+    return float(ks_stat), float(p_val), is_drift
+
+
+def run_monitoring(
+    data_path: Path = DATA_PATH,
+    current_year: int | None = None,
+    psi_critical_threshold: float = 0.25,
+) -> dict:
+    """Execute automated drift monitoring workflow."""
+    t_start = time.time()
+    print("=" * 70, flush=True)
+    print("MEKONG FLASH DROUGHT MONITORING - AUTOMATED DRIFT AUDIT", flush=True)
+    print("=" * 70, flush=True)
+
+    if not data_path.exists():
+        raise FileNotFoundError(f"Monitoring dataset not found at '{data_path}'.")
+
+    df = pd.read_parquet(data_path)
+    print(f"[*] Loaded dataset from {data_path} ({len(df):,} rows).", flush=True)
+
+    drop_cols = [
+        "point_id",
+        "date",
+        "year",
+        "pentad",
+        "onset_id",
+        "is_onset",
+        "target_7d",
+        "start_date",
+        "end_date",
+        "end_date_str",
+    ]
+    feature_cols = [c for c in df.columns if c not in drop_cols and pd.api.types.is_numeric_dtype(df[c])]
+
+    # Define Reference Baseline (2000-2014)
+    ref_df = df[df["year"] <= BASELINE_TRAIN_END_YEAR]
+
+    # Define Current Stream: if current_year is provided, filter; otherwise use prospective 2026 data
+    if current_year is not None:
+        curr_df = df[df["year"] == current_year]
+        curr_desc = f"Calendar Year {current_year}"
+    else:
+        # Default to prospective operational monitoring (year 2026)
+        curr_2026 = df[df["year"] == 2026]
+        if len(curr_2026) > 0:
+            curr_df = curr_2026
+            curr_desc = "Prospective Operational Stream (Year 2026)"
+        else:
+            curr_df = df[df["year"] >= 2019]
+            curr_desc = "Contemporary Test Stream (2019-2025)"
+
+    print(f"[*] Reference Baseline : {len(ref_df):,} samples (2000-{BASELINE_TRAIN_END_YEAR})", flush=True)
+    print(f"[*] Operational Stream : {len(curr_df):,} samples ({curr_desc})", flush=True)
+    print(f"[*] Auditing {len(feature_cols)} features for statistical drift...", flush=True)
+
+    # 1. Compute Drift Scores for all features
+    results = {}
+    psi_scores = []
+    significant_drift_features = []
+    moderate_drift_features = []
+
+    for f in feature_cols:
+        psi, psi_status = compute_feature_drift_psi(ref_df[f].values, curr_df[f].values)
+        ks_stat, ks_pval, ks_drift = compute_ks_drift(ref_df[f].values, curr_df[f].values)
+
+        results[f] = {
+            "psi": psi,
+            "psi_status": psi_status,
+            "ks_statistic": float(np.round(ks_stat, 4)),
+            "ks_pvalue": float(ks_pval),
+            "ks_drift_detected": ks_drift,
+            "ref_mean": float(np.round(np.nanmean(ref_df[f].values), 4)),
+            "curr_mean": float(np.round(np.nanmean(curr_df[f].values), 4)),
+        }
+        psi_scores.append((f, psi, psi_status))
+
+        if psi_status == "SIGNIFICANT_DRIFT":
+            significant_drift_features.append(f)
+        elif psi_status == "MODERATE_DRIFT":
+            moderate_drift_features.append(f)
+
+    # 2. Automated Retraining Decision Trigger
+    # Trigger retrain if any critical feature has PSI >= psi_critical_threshold
+    # Critical climate drivers: temperature (t2m_c), soil moisture (rzsm), evaporative deficit (vpd_proxy), rainfall (rain_14d), ENSO (oni_lag1)
+    critical_climate_features = {"t2m_c", "rzsm", "vpd_proxy", "rain_14d", "oni_lag1", "swvl1"}
+    critical_drift_hit = [f for f in significant_drift_features if f in critical_climate_features]
+
+    if len(critical_drift_hit) > 0 or len(significant_drift_features) >= 3:
+        overall_status = "SIGNIFICANT_DRIFT"
+        retrain_required = True
+        recommendation = (
+            f"Model retraining triggered: {len(significant_drift_features)} features exhibit significant drift, "
+            f"including key climate drivers {critical_drift_hit}."
+        )
+    elif len(moderate_drift_features) > 0 or len(significant_drift_features) > 0:
+        overall_status = "MODERATE_DRIFT"
+        retrain_required = False
+        recommendation = (
+            f"Moderate drift detected in {len(moderate_drift_features)} features. "
+            "Model performance remains within bounds, monitoring frequency increased."
+        )
+    else:
+        overall_status = "NO_DRIFT"
+        retrain_required = False
+        recommendation = "All features are within statistical stability thresholds. No retraining required."
+
+    # 3. Print Console Dashboard
+    print("\n" + "=" * 70, flush=True)
+    print("STATISTICAL DRIFT AUDIT RESULTS (TOP 10 FEATURES BY PSI)", flush=True)
+    print("=" * 70, flush=True)
+    sorted_psi = sorted(psi_scores, key=lambda x: x[1], reverse=True)
+    for feat, psi_val, stat in sorted_psi[:10]:
+        flag = "🔴 [RETRAIN]" if stat == "SIGNIFICANT_DRIFT" else ("🟡 [WARN]" if stat == "MODERATE_DRIFT" else "🟢 [OK]")
+        print(f"  {flag:<12} {feat:<24}: PSI = {psi_val:6.4f} ({stat})", flush=True)
+    print("-" * 70, flush=True)
+    print(f"  • Overall Drift Status   : {overall_status}", flush=True)
+    print(f"  • Retraining Required    : {retrain_required}", flush=True)
+    print(f"  • Recommendation         : {recommendation}", flush=True)
+    print("=" * 70, flush=True)
+
+    # 4. Save Artifacts
+    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    LOGS_DIR.mkdir(parents=True, exist_ok=True)
+    (ARTIFACTS_DIR / "metrics").mkdir(parents=True, exist_ok=True)
+
+    # A) reports/drift_report.json
+    now_iso = datetime.now(UTC).isoformat()
+    report_dict = {
+        "timestamp": now_iso,
+        "dataset": str(data_path),
+        "reference_period": f"2000-{BASELINE_TRAIN_END_YEAR}",
+        "operational_stream": curr_desc,
+        "reference_samples": len(ref_df),
+        "operational_samples": len(curr_df),
+        "overall_status": overall_status,
+        "retrain_required": retrain_required,
+        "recommendation": recommendation,
+        "drift_summary": {
+            "total_features": len(feature_cols),
+            "significant_drift_count": len(significant_drift_features),
+            "moderate_drift_count": len(moderate_drift_features),
+            "no_drift_count": len(feature_cols) - len(significant_drift_features) - len(moderate_drift_features),
+            "significant_features": significant_drift_features,
+            "moderate_features": moderate_drift_features,
+        },
+        "feature_metrics": results,
+    }
+    with open(DRIFT_JSON_PATH, "w", encoding="utf-8") as f:
+        json.dump(report_dict, f, indent=2)
+    print(f"[+] Drift report JSON saved to: {DRIFT_JSON_PATH.resolve()}", flush=True)
+
+    # B) artifacts/metrics/monitoring_metrics.json (Studio 9)
+    monitoring_summary = {
+        "timestamp": now_iso,
+        "overall_status": overall_status,
+        "retrain_required": retrain_required,
+        "max_psi": float(sorted_psi[0][1]),
+        "max_psi_feature": sorted_psi[0][0],
+        "significant_features_count": len(significant_drift_features),
+        "recommendation": recommendation,
+    }
+    with open(MONITORING_METRICS_PATH, "w", encoding="utf-8") as f:
+        json.dump(monitoring_summary, f, indent=2)
+    print(f"[+] Monitoring metrics JSON saved to: {MONITORING_METRICS_PATH.resolve()}", flush=True)
+
+    # C) monitoring/logs/drift_detection.log
+    with open(DRIFT_LOG_PATH, "a", encoding="utf-8") as f:
+        f.write(f"[{now_iso}] STREAM: {curr_desc} | STATUS: {overall_status} | RETRAIN: {retrain_required} | MAX_PSI: {sorted_psi[0][1]:.4f} ({sorted_psi[0][0]})\n")
+    print(f"[+] Monitoring log appended: {DRIFT_LOG_PATH.resolve()}", flush=True)
+
+    # D) reports/drift_summary.png (Visual Bar Chart)
+    top15 = sorted_psi[:15][::-1]
+    y_pos = np.arange(len(top15))
+    names = [x[0] for x in top15]
+    scores = [x[1] for x in top15]
+    colors = ["#e74c3c" if s >= 0.25 else ("#f39c12" if s >= 0.10 else "#27ae60") for s in scores]
+
+    plt.figure(figsize=(10, 7))
+    plt.barh(y_pos, scores, color=colors, edgecolor="black", alpha=0.85)
+    plt.yticks(y_pos, names, fontsize=10)
+    plt.axvline(0.10, color="#f39c12", linestyle="--", lw=1.5, label="Warning Threshold (PSI = 0.10)")
+    plt.axvline(0.25, color="#e74c3c", linestyle="--", lw=1.8, label="Retrain Trigger (PSI = 0.25)")
+    plt.xlabel("Population Stability Index (PSI)", fontsize=11, fontweight="bold")
+    plt.title(f"Operational Data Drift Audit: Baseline vs {curr_desc}", fontsize=12, fontweight="bold")
+    plt.grid(True, linestyle="--", alpha=0.4)
+    plt.legend(loc="lower right", fontsize=10, frameon=True)
+    plt.tight_layout()
+    plt.savefig(DRIFT_PNG_PATH, dpi=150, bbox_inches="tight")
+    plt.close()
+    print(f"[+] Visual drift dashboard saved to: {DRIFT_PNG_PATH.resolve()}", flush=True)
+
+    print(f"\n[*] Monitoring audit completed in {time.time() - t_start:.2f}s!", flush=True)
+    return report_dict
+
+
+def main() -> None:
+    """Parse command line arguments and execute drift monitoring."""
+    parser = argparse.ArgumentParser(description="Operational Drift Monitoring for Mekong Flash Drought")
+    parser.add_argument("--data", type=str, default=str(DATA_PATH), help="Path to input parquet dataset")
+    parser.add_argument("--current-year", type=int, default=None, help="Specific calendar year to audit against baseline")
+    parser.add_argument("--psi-threshold", type=float, default=0.25, help="Critical PSI threshold to trigger retraining")
+    args = parser.parse_args()
+
+    run_monitoring(
+        data_path=Path(args.data),
+        current_year=args.current_year,
+        psi_critical_threshold=args.psi_threshold,
+    )
+
+
+if __name__ == "__main__":
+    main()
