@@ -1,100 +1,123 @@
 {
-  "timestamp": "2026-11-09T10:23:11.233599+00:00",
-  "dataset": "F:\\Downloads\\ai_ml\\data\\processed\\flash_drought_dataset.parquet",
+  "timestamp": "2026-11-13T04:27:43.048990+00:00",
+  "dataset": "E:\\TeamPrj_COS40007-Artificial Intelligence Engineering\\Mekong-flashdrought\\data\\processed\\flash_drought_dataset.parquet",
   "reference_period": "2000-2014",
-  "operational_stream": "Calendar Year 2021",
+  "operational_stream": "Prospective Operational Stream (Year 2026)",
   "reference_samples": 37026,
-  "operational_samples": 2482,
+  "operational_samples": 1870,
   "overall_status": "SIGNIFICANT_DRIFT",
   "retrain_required": true,
-  "recommendation": "Model retraining triggered: 2 features exhibit significant drift, including key climate drivers ['oni_lag1'].",
+  "recommendation": "Model retraining triggered: 7 features exhibit significant drift, including key climate drivers ['t2m_c', 'oni_lag1'].",
   "drift_summary": {
     "total_features": 36,
-    "significant_drift_count": 2,
-    "moderate_drift_count": 3,
-    "no_drift_count": 31,
+    "significant_drift_count": 7,
+    "moderate_drift_count": 21,
+    "no_drift_count": 8,
     "significant_features": [
-      "oni_lag1",
-      "oni_phase"
-    ],
-    "moderate_features": [
+      "n_days",
+      "t2m_c",
       "d2m_c",
       "rzsm_pentad_percentile",
-      "rain_14d"
+      "t2m_anomaly",
+      "month",
+      "oni_lag1"
+    ],
+    "moderate_features": [
+      "rzsm",
+      "swvl1",
+      "precip_mm",
+      "ssrd_mj",
+      "rzsm_annual_percentile",
+      "rain_7d",
+      "rain_14d",
+      "rain_30d",
+      "rzsm_lag1",
+      "rzsm_lag2",
+      "rzsm_lag3",
+      "rzsm_lag4",
+      "rzsm_lag5",
+      "rzsm_lag6",
+      "swvl1_lag1",
+      "swvl1_lag2",
+      "swvl1_lag3",
+      "vpd_proxy",
+      "pentad_sin",
+      "pentad_cos",
+      "oni_phase"
     ]
   },
   "feature_metrics": {
     "n_days": {
-      "psi": 0.0,
-      "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0037,
-      "ks_pvalue": 0.9999999999999996,
+      "psi": 0.2862,
+      "psi_status": "SIGNIFICANT_DRIFT",
+      "ks_statistic": 0.0182,
+      "ks_pvalue": 0.5919541903757155,
       "ks_drift_detected": false,
       "ref_mean": 5.0037,
-      "curr_mean": 5.0
+      "curr_mean": 4.9818
     },
     "rzsm": {
-      "psi": 0.004,
-      "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0229,
-      "ks_pvalue": 0.17195621183156917,
-      "ks_drift_detected": false,
+      "psi": 0.1209,
+      "psi_status": "MODERATE_DRIFT",
+      "ks_statistic": 0.1611,
+      "ks_pvalue": 7.789095003538348e-41,
+      "ks_drift_detected": true,
       "ref_mean": 0.3736,
-      "curr_mean": 0.3762
+      "curr_mean": 0.3459
     },
     "swvl1": {
-      "psi": 0.0072,
-      "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0184,
-      "ks_pvalue": 0.4025467249119583,
-      "ks_drift_detected": false,
+      "psi": 0.1166,
+      "psi_status": "MODERATE_DRIFT",
+      "ks_statistic": 0.1422,
+      "ks_pvalue": 6.923099667535634e-32,
+      "ks_drift_detected": true,
       "ref_mean": 0.3684,
-      "curr_mean": 0.3705
+      "curr_mean": 0.3397
     },
     "precip_mm": {
-      "psi": 0.0218,
-      "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0452,
-      "ks_pvalue": 0.00014480590665072045,
+      "psi": 0.1581,
+      "psi_status": "MODERATE_DRIFT",
+      "ks_statistic": 0.1331,
+      "ks_pvalue": 5.871864283479351e-28,
       "ks_drift_detected": true,
       "ref_mean": 28.4162,
-      "curr_mean": 30.5423
+      "curr_mean": 25.3028
     },
     "t2m_c": {
-      "psi": 0.0496,
-      "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0556,
-      "ks_pvalue": 1.1090874840787302e-06,
+      "psi": 0.5073,
+      "psi_status": "SIGNIFICANT_DRIFT",
+      "ks_statistic": 0.3298,
+      "ks_pvalue": 5.6282286855113916e-173,
       "ks_drift_detected": true,
       "ref_mean": 26.8062,
-      "curr_mean": 26.7861
+      "curr_mean": 27.4252
     },
     "d2m_c": {
-      "psi": 0.1549,
-      "psi_status": "MODERATE_DRIFT",
-      "ks_statistic": 0.1394,
-      "ks_pvalue": 6.570618223341675e-40,
+      "psi": 1.0819,
+      "psi_status": "SIGNIFICANT_DRIFT",
+      "ks_statistic": 0.3181,
+      "ks_pvalue": 1.2845116733779707e-160,
       "ks_drift_detected": true,
       "ref_mean": 23.0647,
-      "curr_mean": 23.111
+      "curr_mean": 23.1455
     },
     "ssrd_mj": {
-      "psi": 0.0174,
-      "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0428,
-      "ks_pvalue": 0.0003875604001847297,
+      "psi": 0.1081,
+      "psi_status": "MODERATE_DRIFT",
+      "ks_statistic": 0.1002,
+      "ks_pvalue": 5.223898172074905e-16,
       "ks_drift_detected": true,
       "ref_mean": 90.5768,
-      "curr_mean": 88.6617
+      "curr_mean": 94.6252
     },
     "wind_ms": {
-      "psi": 0.0304,
+      "psi": 0.0573,
       "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0719,
-      "ks_pvalue": 6.595092343726297e-11,
+      "ks_statistic": 0.0824,
+      "ks_pvalue": 5.8153343894276875e-11,
       "ks_drift_detected": true,
       "ref_mean": 2.7426,
-      "curr_mean": 2.6395
+      "curr_mean": 2.8519
     },
     "lat": {
       "psi": 0.0,
@@ -115,220 +138,220 @@
       "curr_mean": 105.7
     },
     "rzsm_pentad_percentile": {
-      "psi": 0.2187,
-      "psi_status": "MODERATE_DRIFT",
-      "ks_statistic": 0.1345,
-      "ks_pvalue": 3.909227764256378e-37,
+      "psi": 0.2967,
+      "psi_status": "SIGNIFICANT_DRIFT",
+      "ks_statistic": 0.2167,
+      "ks_pvalue": 7.153481709395962e-74,
       "ks_drift_detected": true,
       "ref_mean": 50.637,
-      "curr_mean": 51.9887
+      "curr_mean": 38.7216
     },
     "rzsm_annual_percentile": {
-      "psi": 0.0147,
-      "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0469,
-      "ks_pvalue": 7.067212057316821e-05,
+      "psi": 0.1694,
+      "psi_status": "MODERATE_DRIFT",
+      "ks_statistic": 0.1835,
+      "ks_pvalue": 6.148097696894639e-53,
       "ks_drift_detected": true,
       "ref_mean": 50.1396,
-      "curr_mean": 50.8593
+      "curr_mean": 40.0399
     },
     "rain_7d": {
-      "psi": 0.0395,
-      "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0464,
-      "ks_pvalue": 8.71799349243463e-05,
+      "psi": 0.1463,
+      "psi_status": "MODERATE_DRIFT",
+      "ks_statistic": 0.1361,
+      "ks_pvalue": 3.152787074567852e-29,
       "ks_drift_detected": true,
       "ref_mean": 39.6216,
-      "curr_mean": 42.9227
+      "curr_mean": 35.949
     },
     "rain_14d": {
-      "psi": 0.1237,
+      "psi": 0.1737,
       "psi_status": "MODERATE_DRIFT",
-      "ks_statistic": 0.073,
-      "ks_pvalue": 3.189741460494488e-11,
+      "ks_statistic": 0.1478,
+      "ks_pvalue": 2.1890731867878135e-34,
       "ks_drift_detected": true,
       "ref_mean": 79.578,
-      "curr_mean": 86.3009
+      "curr_mean": 70.0212
     },
     "rain_30d": {
-      "psi": 0.0782,
-      "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0639,
-      "ks_pvalue": 1.06912778915302e-08,
+      "psi": 0.1629,
+      "psi_status": "MODERATE_DRIFT",
+      "ks_statistic": 0.139,
+      "ks_pvalue": 1.8820091027755514e-30,
       "ks_drift_detected": true,
       "ref_mean": 170.409,
-      "curr_mean": 185.1181
+      "curr_mean": 139.1121
     },
     "rzsm_lag1": {
-      "psi": 0.004,
-      "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0232,
-      "ks_pvalue": 0.16227490303329994,
-      "ks_drift_detected": false,
+      "psi": 0.1324,
+      "psi_status": "MODERATE_DRIFT",
+      "ks_statistic": 0.1658,
+      "ks_pvalue": 2.9661040532919285e-43,
+      "ks_drift_detected": true,
       "ref_mean": 0.3735,
-      "curr_mean": 0.3765
+      "curr_mean": 0.3443
     },
     "rzsm_lag2": {
-      "psi": 0.0047,
-      "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0234,
-      "ks_pvalue": 0.1539372104811051,
-      "ks_drift_detected": false,
+      "psi": 0.1545,
+      "psi_status": "MODERATE_DRIFT",
+      "ks_statistic": 0.1719,
+      "ks_pvalue": 1.916376292782538e-46,
+      "ks_drift_detected": true,
       "ref_mean": 0.3735,
-      "curr_mean": 0.3767
+      "curr_mean": 0.3423
     },
     "rzsm_lag3": {
-      "psi": 0.0061,
-      "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0235,
-      "ks_pvalue": 0.14945546041634616,
-      "ks_drift_detected": false,
+      "psi": 0.184,
+      "psi_status": "MODERATE_DRIFT",
+      "ks_statistic": 0.18,
+      "ks_pvalue": 5.94701339534733e-51,
+      "ks_drift_detected": true,
       "ref_mean": 0.3734,
-      "curr_mean": 0.3769
+      "curr_mean": 0.3404
     },
     "rzsm_lag4": {
-      "psi": 0.0072,
-      "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0237,
-      "ks_pvalue": 0.1430294955024658,
-      "ks_drift_detected": false,
+      "psi": 0.2097,
+      "psi_status": "MODERATE_DRIFT",
+      "ks_statistic": 0.1924,
+      "ks_pvalue": 3.673592574762045e-58,
+      "ks_drift_detected": true,
       "ref_mean": 0.3733,
-      "curr_mean": 0.377
+      "curr_mean": 0.3389
     },
     "rzsm_lag5": {
-      "psi": 0.0073,
-      "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0237,
-      "ks_pvalue": 0.14421635093325613,
-      "ks_drift_detected": false,
+      "psi": 0.2169,
+      "psi_status": "MODERATE_DRIFT",
+      "ks_statistic": 0.1982,
+      "ks_pvalue": 8.968020306234982e-62,
+      "ks_drift_detected": true,
       "ref_mean": 0.3733,
-      "curr_mean": 0.3767
+      "curr_mean": 0.3378
     },
     "rzsm_lag6": {
-      "psi": 0.0084,
-      "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0237,
-      "ks_pvalue": 0.1433577324962343,
-      "ks_drift_detected": false,
+      "psi": 0.2153,
+      "psi_status": "MODERATE_DRIFT",
+      "ks_statistic": 0.1994,
+      "ks_pvalue": 1.7892179524758276e-62,
+      "ks_drift_detected": true,
       "ref_mean": 0.3732,
-      "curr_mean": 0.3762
+      "curr_mean": 0.3373
     },
     "swvl1_lag1": {
-      "psi": 0.0087,
-      "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0213,
-      "ks_pvalue": 0.23924185972113376,
-      "ks_drift_detected": false,
+      "psi": 0.1205,
+      "psi_status": "MODERATE_DRIFT",
+      "ks_statistic": 0.1431,
+      "ks_pvalue": 2.900976650001238e-32,
+      "ks_drift_detected": true,
       "ref_mean": 0.3683,
-      "curr_mean": 0.371
+      "curr_mean": 0.3383
     },
     "swvl1_lag2": {
-      "psi": 0.0097,
-      "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0227,
-      "ks_pvalue": 0.17873464770894476,
-      "ks_drift_detected": false,
+      "psi": 0.1314,
+      "psi_status": "MODERATE_DRIFT",
+      "ks_statistic": 0.1447,
+      "ks_pvalue": 5.7059195165587786e-33,
+      "ks_drift_detected": true,
       "ref_mean": 0.3682,
-      "curr_mean": 0.3714
+      "curr_mean": 0.3363
     },
     "swvl1_lag3": {
-      "psi": 0.0108,
-      "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0294,
-      "ks_pvalue": 0.03500022123682478,
-      "ks_drift_detected": false,
+      "psi": 0.1465,
+      "psi_status": "MODERATE_DRIFT",
+      "ks_statistic": 0.1568,
+      "ks_pvalue": 1.078592686609172e-38,
+      "ks_drift_detected": true,
       "ref_mean": 0.3681,
-      "curr_mean": 0.3725
+      "curr_mean": 0.3337
     },
     "rzsm_diff_1p": {
-      "psi": 0.0217,
+      "psi": 0.0876,
       "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0271,
-      "ks_pvalue": 0.06436988819486422,
-      "ks_drift_detected": false,
+      "ks_statistic": 0.0596,
+      "ks_pvalue": 6.052036786005528e-06,
+      "ks_drift_detected": true,
       "ref_mean": 0.0001,
-      "curr_mean": -0.0003
+      "curr_mean": 0.0016
     },
     "rzsm_diff_2p": {
-      "psi": 0.0095,
+      "psi": 0.0728,
       "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0223,
-      "ks_pvalue": 0.1951869153633129,
-      "ks_drift_detected": false,
+      "ks_statistic": 0.0612,
+      "ks_pvalue": 3.129931208436594e-06,
+      "ks_drift_detected": true,
       "ref_mean": 0.0001,
-      "curr_mean": -0.0005
+      "curr_mean": 0.0036
     },
     "t2m_anomaly": {
-      "psi": 0.0663,
-      "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0471,
-      "ks_pvalue": 6.401902256491151e-05,
+      "psi": 0.4795,
+      "psi_status": "SIGNIFICANT_DRIFT",
+      "ks_statistic": 0.2943,
+      "ks_pvalue": 3.7065995359758324e-137,
       "ks_drift_detected": true,
       "ref_mean": -0.0024,
-      "curr_mean": -0.0156
+      "curr_mean": 0.4082
     },
     "vpd_proxy": {
-      "psi": 0.0168,
-      "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0326,
-      "ks_pvalue": 0.014123327629807518,
-      "ks_drift_detected": false,
+      "psi": 0.1903,
+      "psi_status": "MODERATE_DRIFT",
+      "ks_statistic": 0.1648,
+      "ks_pvalue": 9.764891760251286e-43,
+      "ks_drift_detected": true,
       "ref_mean": 3.7415,
-      "curr_mean": 3.6752
+      "curr_mean": 4.2797
     },
     "pentad_sin": {
-      "psi": 0.0001,
-      "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0027,
-      "ks_pvalue": 1.0,
-      "ks_drift_detected": false,
+      "psi": 0.1254,
+      "psi_status": "MODERATE_DRIFT",
+      "ks_statistic": 0.173,
+      "ks_pvalue": 4.668767340064354e-47,
+      "ks_drift_detected": true,
       "ref_mean": -0.0012,
-      "curr_mean": 0.0
+      "curr_mean": 0.2157
     },
     "pentad_cos": {
-      "psi": 0.0002,
-      "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0048,
-      "ks_pvalue": 0.9999999986393837,
-      "ks_drift_detected": false,
+      "psi": 0.1153,
+      "psi_status": "MODERATE_DRIFT",
+      "ks_statistic": 0.1587,
+      "ks_pvalue": 1.2897703048660825e-39,
+      "ks_drift_detected": true,
       "ref_mean": -0.0053,
-      "curr_mean": -0.0
+      "curr_mean": -0.2022
     },
     "rzsm_spatial_anomaly": {
-      "psi": 0.0202,
+      "psi": 0.0373,
       "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0369,
-      "ks_pvalue": 0.0034240606212863718,
+      "ks_statistic": 0.0501,
+      "ks_pvalue": 0.0002570499146853635,
       "ks_drift_detected": true,
       "ref_mean": 0.0,
       "curr_mean": -0.0
     },
     "month": {
-      "psi": 0.0003,
-      "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.005,
-      "ks_pvalue": 0.9999999904084322,
-      "ks_drift_detected": false,
+      "psi": 3.7188,
+      "psi_status": "SIGNIFICANT_DRIFT",
+      "ks_statistic": 0.2479,
+      "ks_pvalue": 7.202327990873637e-97,
+      "ks_drift_detected": true,
       "ref_mean": 6.4959,
-      "curr_mean": 6.4658
+      "curr_mean": 4.9818
     },
     "oni_lag1": {
-      "psi": 7.9861,
+      "psi": 4.3148,
       "psi_status": "SIGNIFICANT_DRIFT",
-      "ks_statistic": 0.5904,
-      "ks_pvalue": 0.0,
+      "ks_statistic": 0.2878,
+      "ks_pvalue": 5.199189284693996e-131,
       "ks_drift_detected": true,
       "ref_mean": -0.1594,
-      "curr_mean": -0.6695
+      "curr_mean": 0.3875
     },
     "oni_phase": {
-      "psi": 3.0497,
-      "psi_status": "SIGNIFICANT_DRIFT",
-      "ks_statistic": 0.3875,
-      "ks_pvalue": 6.939021365e-315,
+      "psi": 0.2272,
+      "psi_status": "MODERATE_DRIFT",
+      "ks_statistic": 0.1565,
+      "ks_pvalue": 1.5738134099806602e-38,
       "ks_drift_detected": true,
       "ref_mean": -0.1129,
-      "curr_mean": -0.6712
+      "curr_mean": 0.2
     },
     "dist_coast_km": {
       "psi": 0.0,

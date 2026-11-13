@@ -1,0 +1,62 @@
+schema: '2.0'
+stages:
+  monitor:
+    cmd: python monitor.py
+    deps:
+    - path: data/processed/flash_drought_dataset.parquet
+      hash: md5
+      md5: 6a7de71c70ec46a7c9f966d6a5e66078
+      size: 16380779
+    - path: monitor.py
+      hash: md5
+      md5: 8bdc839e87a58110ac05bbc22b083d0e
+      size: 13557
+    outs:
+    - path: artifacts/metrics/monitoring_metrics.json
+      hash: md5
+      md5: 8603ba5af72ba2481f91d6df3c513f13
+      size: 361
+    - path: reports/drift_report.json
+      hash: md5
+      md5: 249a0483cb2b69c9225810640a970ade
+      size: 10342
+    - path: reports/drift_summary.png
+      hash: md5
+      md5: 8fc10c4df9b636d82e4a69c8fb7109c5
+      size: 88739
+  train:
+    cmd: python model.py
+    deps:
+    - path: data/processed/flash_drought_dataset.parquet
+      hash: md5
+      md5: 6a7de71c70ec46a7c9f966d6a5e66078
+      size: 16380779
+    - path: model.py
+      hash: md5
+      md5: 7e8e0b602c3ebfeb538e99a6638f3c95
+      size: 23753
+    outs:
+    - path: artifacts/metadata/last_retrain.txt
+      hash: md5
+      md5: 6dbd549b34d0e311766bb0fda81797ad
+      size: 34
+    - path: artifacts/metadata/model_version.txt
+      hash: md5
+      md5: 668639f6547329021f56dfc381be48eb
+      size: 31
+    - path: artifacts/metrics/evaluation_metrics.json
+      hash: md5
+      md5: 841011716a924aa1568ce8631b2ac454
+      size: 3228
+    - path: artifacts/models/lightgbm_model.joblib
+      hash: md5
+      md5: 9ebfc6719ffdb987b52bcc57cb923021
+      size: 144399
+    - path: artifacts/preprocessing/feature_columns.json
+      hash: md5
+      md5: d129b91db1acb413d4ef5a11e770a0d4
+      size: 715
+    - path: model_results.png
+      hash: md5
+      md5: b5e760e46a444c1ec7c5f552f8eded44
+      size: 336889

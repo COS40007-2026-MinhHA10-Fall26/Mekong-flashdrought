@@ -1,0 +1,31 @@
+stages:
+  monitor:
+    cmd: python monitor.py
+    deps:
+      - monitor.py
+      - data/processed/flash_drought_dataset.parquet
+    outs:
+      - reports/drift_report.json:
+          cache: false
+      - artifacts/metrics/monitoring_metrics.json:
+          cache: false
+      - reports/drift_summary.png:
+          cache: false
+  train:
+    cmd: python model.py
+    deps:
+      - model.py
+      - data/processed/flash_drought_dataset.parquet
+    outs:
+      - artifacts/models/lightgbm_model.joblib
+      - artifacts/preprocessing/feature_columns.json:
+          cache: false
+      - artifacts/metadata/model_version.txt:
+          cache: false
+      - artifacts/metadata/last_retrain.txt:
+          cache: false
+    metrics:
+      - artifacts/metrics/evaluation_metrics.json:
+          cache: false
+    plots:
+      - model_results.png
