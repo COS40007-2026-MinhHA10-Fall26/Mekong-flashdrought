@@ -1,0 +1,5 @@
+outs:
+- md5: 6a7de71c70ec46a7c9f966d6a5e66078
+  size: 16380779
+  hash: md5
+  path: flash_drought_dataset.parquet

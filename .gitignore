@@ -11,7 +11,8 @@ env/
 data/raw/*.zip
 data/interim/
 data/processed/*
-!data/processed/flash_drought_dataset.parquet
+!data/processed/*.dvc
+!data/processed/.gitignore
 data/probe/
 mlruns/
 mlflow.db
