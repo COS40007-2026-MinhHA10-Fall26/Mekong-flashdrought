@@ -70,14 +70,14 @@ jobs:
         run: dvc pull
 
       - name: Ingest & validate new data
-        run: dvc repro --force preprocess
+        run: dvc repro --force -s preprocess
 
       - name: Monitor data drift
         id: monitor
         env:
           # monitor.py reads this as the default for --psi-threshold; empty on non-manual runs
           PSI_THRESHOLD: ${{ github.event.inputs.psi_threshold || '0.25' }}
-        run: dvc repro --force monitor
+        run: dvc repro --force -s monitor
 
       - name: Retrain model
         id: train
@@ -85,7 +85,7 @@ jobs:
           steps.monitor.outputs.retrain_required == 'true' ||
           github.event_name == 'schedule' ||
           github.event.inputs.force_retrain == 'true'
-        run: dvc repro --force train
+        run: dvc repro --force -s train
 
       - name: Skip retraining
         if: steps.train.outcome == 'skipped'
