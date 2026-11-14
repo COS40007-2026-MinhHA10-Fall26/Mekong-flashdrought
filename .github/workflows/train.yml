@@ -67,7 +67,10 @@ jobs:
           dvc remote modify --local origin password "$DAGSHUB_TOKEN"
 
       - name: Pull data from DVC remote
-        run: dvc pull
+        run: |
+          dvc pull data/processed/flash_drought_dataset.parquet.dvc
+          dvc pull
+          ls -lh data/processed/
 
       - name: Ingest & validate new data
         run: dvc repro --force -s preprocess
