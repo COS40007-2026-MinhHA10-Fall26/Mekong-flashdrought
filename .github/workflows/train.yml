@@ -1,28 +1,48 @@
-name: Train ML Model
+name: Retrain & Monitor Pipeline
 
 on:
   push:
-    branches: [ main, feat/detailed_riskmap, feat/automated-training-pipeline ]
+    branches: [main]
+    paths:
+      - "data/new_data/**"
   pull_request:
-    branches: [ main ]
+    branches: [main]
+  schedule:
+    # Daily for the demo week; change to monthly (e.g. "0 1 1 * *") / November afterwards.
+    - cron: "0 1 * * *"
   workflow_dispatch:
+    inputs:
+      force_retrain:
+        description: "Retrain even if no significant drift is detected"
+        type: boolean
+        default: false
+      psi_threshold:
+        description: "PSI value at which a feature counts as significantly drifted"
+        type: string
+        default: "0.25"
+
+# Never run two pipelines at once (they share the DVC remote and artifacts)
+concurrency:
+  group: retrain-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
-  train:
+  retrain:
     runs-on: ubuntu-latest
-
+    env:
+      PYTHONUTF8: "1"
     steps:
-      # 1. Check out repository code
       - name: Checkout code
         uses: actions/checkout@v4
 
-      # 2. Set up Python environment
-      - name: Set up Python
+      - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: "3.12"
 
-      # 3. Cache pip packages for rapid repeat executions
       - name: Cache pip dependencies
         uses: actions/cache@v4
         with:
@@ -31,23 +51,82 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-pip-
 
-      # 4. Install dependencies
-      - name: Install dependencies
+      - name: Install requirements and DVC
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements.txt dvc
 
-      # 5. Train model — runs model.py on full dataset
-      - name: Train model
-        run: python model.py
+      - name: Configure DVC remote credentials
+        env:
+          DAGSHUB_USER: ${{ secrets.DAGSHUB_USER }}
+          DAGSHUB_TOKEN: ${{ secrets.DAGSHUB_TOKEN }}
+        run: |
+          # Written to .dvc/config.local (git-ignored); values come from env, never echoed
+          dvc remote modify --local origin auth basic
+          dvc remote modify --local origin user "$DAGSHUB_USER"
+          dvc remote modify --local origin password "$DAGSHUB_TOKEN"
 
-      # 6. Upload results as downloadable artifacts
-      - name: Upload results
+      - name: Pull data from DVC remote
+        run: |
+          dvc pull data/processed/flash_drought_dataset.parquet.dvc
+          dvc pull
+          ls -lh data/processed/
+
+      - name: Ingest & validate new data
+        run: dvc repro --force -s preprocess
+
+      - name: Monitor data drift
+        id: monitor
+        env:
+          # monitor.py reads this as the default for --psi-threshold; empty on non-manual runs
+          PSI_THRESHOLD: ${{ github.event.inputs.psi_threshold || '0.25' }}
+        run: dvc repro --force -s monitor
+
+      - name: Retrain model
+        id: train
+        if: >-
+          steps.monitor.outputs.retrain_required == 'true' ||
+          github.event_name == 'schedule' ||
+          github.event.inputs.force_retrain == 'true'
+        run: dvc repro --force -s train
+
+      - name: Skip retraining
+        if: steps.train.outcome == 'skipped'
+        run: echo "No significant drift detected and no forced/scheduled retrain - keeping the current model."
+
+      # Skipped: tests/test_data_quality.py needs data/interim/*.parquet, which is not tracked
+      # in Git or DVC (it is rebuilt from raw ERA5 downloads). The other test files need only
+      # src/ and, for test_leakage.py, the processed dataset pulled above.
+      - name: Run tests
+        env:
+          PYTHONPATH: src
+        run: python -m pytest -q --ignore=tests/test_data_quality.py
+
+      - name: Write run summary
+        if: always()
+        run: |
+          mkdir -p artifacts/metadata
+          {
+            echo "event: ${{ github.event_name }}"
+            echo "commit: ${{ github.sha }}"
+            echo "retrained: ${{ steps.train.outcome == 'success' && 'yes' || 'no' }}"
+          } > artifacts/metadata/last_run.txt
+
+      - name: Upload model artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: model-results
+          name: studio-artifacts
           path: |
+            artifacts/
             model_results.png
             metrics.txt
-          compression-level: 9
-          retention-days: 90
+
+      - name: Upload monitoring reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: monitoring-reports
+          path: |
+            reports/
+            monitoring/

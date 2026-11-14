@@ -20,6 +20,7 @@ Architecture & Enhancements:
    - metrics.txt & model_results.png
 """
 
+import argparse
 import json
 import time
 import warnings
@@ -65,16 +66,16 @@ TEST_START_YEAR = 2019
 TEST_END_YEAR = 2025
 
 
-def load_dataset() -> pd.DataFrame:
+def load_dataset(data_path: Path = DATA_PATH) -> pd.DataFrame:
     """Load the processed dataset from disk; fail loudly if it is missing."""
-    if not DATA_PATH.exists():
+    if not data_path.exists():
         raise FileNotFoundError(
-            f"Processed dataset not found at '{DATA_PATH}'. "
+            f"Processed dataset not found at '{data_path}'. "
             "Run the data pipeline to generate it before training; "
             "synthetic data is not used."
         )
-    print(f"[*] Loading dataset from {DATA_PATH}...", flush=True)
-    df = pd.read_parquet(DATA_PATH)
+    print(f"[*] Loading dataset from {data_path}...", flush=True)
+    df = pd.read_parquet(data_path)
     print(f"    -> Loaded {len(df):,} observations with {len(df.columns)} columns.", flush=True)
     return df
 
@@ -103,14 +104,14 @@ def calculate_contingency_fast(y_true: np.ndarray, y_pred: np.ndarray) -> dict[s
     }
 
 
-def train_and_evaluate() -> None:
+def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
     """Execute the end-to-end model training, threshold tuning, and evaluation pipeline."""
     t_start = time.time()
     print("=" * 70, flush=True)
     print("MEKONG FLASH DROUGHT FORECASTING - OPERATIONAL ML MODEL PIPELINE", flush=True)
     print("=" * 70, flush=True)
 
-    df = load_dataset()
+    df = load_dataset(data_path)
 
     target_col = "target_7d"
     if target_col not in df.columns:
@@ -471,4 +472,6 @@ def train_and_evaluate() -> None:
 
 
 if __name__ == "__main__":
-    train_and_evaluate()
+    parser = argparse.ArgumentParser(description="Train the Mekong flash drought model")
+    parser.add_argument("--data", type=str, default=str(DATA_PATH), help="Path to input parquet dataset")
+    train_and_evaluate(Path(parser.parse_args().data))

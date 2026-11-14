@@ -1,0 +1,96 @@
+schema: '2.0'
+stages:
+  monitor:
+    cmd: python monitor.py --data data/processed/training_dataset.parquet 
+      --current-data data/processed/latest_batch.parquet
+    deps:
+    - path: data/processed/latest_batch.parquet
+      hash: md5
+      md5: 012d4daf083beceb7c43084548ed60f7
+      size: 120310
+    - path: data/processed/training_dataset.parquet
+      hash: md5
+      md5: 6fb69d25e6d01b4c065d3a16a4f514ba
+      size: 16348848
+    - path: monitor.py
+      hash: md5
+      md5: d623ad1fb75a854faeb6d2fe6e1fe039
+      size: 15057
+    outs:
+    - path: artifacts/metrics/monitoring_metrics.json
+      hash: md5
+      md5: 2cb8adfe30813ff1132d14cc08ed050d
+      size: 403
+    - path: reports/drift_report.json
+      hash: md5
+      md5: c97ed92f4c7c730bdd78d7e0bc00f8c5
+      size: 10483
+    - path: reports/drift_summary.png
+      hash: md5
+      md5: 38aeeda8368212d2dde25bd3143abecf
+      size: 90957
+  train:
+    cmd: python model.py --data data/processed/training_dataset.parquet
+    deps:
+    - path: data/processed/training_dataset.parquet
+      hash: md5
+      md5: 6fb69d25e6d01b4c065d3a16a4f514ba
+      size: 16348848
+    - path: model.py
+      hash: md5
+      md5: a076d6053f3c1d2f769fb971b52e9790
+      size: 24060
+    outs:
+    - path: artifacts/metadata/last_retrain.txt
+      hash: md5
+      md5: 42dc48e4d92a303e04101f1359fcd3a9
+      size: 34
+    - path: artifacts/metadata/model_version.txt
+      hash: md5
+      md5: 668639f6547329021f56dfc381be48eb
+      size: 31
+    - path: artifacts/metrics/evaluation_metrics.json
+      hash: md5
+      md5: a9df1bd233542f88f37818883e6e59dd
+      size: 3228
+    - path: artifacts/models/lightgbm_model.joblib
+      hash: md5
+      md5: 9ebfc6719ffdb987b52bcc57cb923021
+      size: 144399
+    - path: artifacts/preprocessing/feature_columns.json
+      hash: md5
+      md5: d129b91db1acb413d4ef5a11e770a0d4
+      size: 715
+    - path: model_results.png
+      hash: md5
+      md5: b5e760e46a444c1ec7c5f552f8eded44
+      size: 336889
+  preprocess:
+    cmd: python preprocess_new_data.py
+    deps:
+    - path: data/new_data
+      hash: md5
+      md5: eafb7637669395267c74066970072a30.dir
+      size: 266169
+      nfiles: 2
+    - path: data/processed/flash_drought_dataset.parquet
+      hash: md5
+      md5: 6a7de71c70ec46a7c9f966d6a5e66078
+      size: 16380779
+    - path: preprocess_new_data.py
+      hash: md5
+      md5: 995d5f6bbb910ba634d2054084dea0a0
+      size: 5399
+    outs:
+    - path: artifacts/metadata/data_version.txt
+      hash: md5
+      md5: b3ff0f895a88e72b6438cdf145bf51cb
+      size: 99
+    - path: data/processed/latest_batch.parquet
+      hash: md5
+      md5: 012d4daf083beceb7c43084548ed60f7
+      size: 120310
+    - path: data/processed/training_dataset.parquet
+      hash: md5
+      md5: 6fb69d25e6d01b4c065d3a16a4f514ba
+      size: 16348848
