@@ -1,9 +1,21 @@
 stages:
+  preprocess:
+    cmd: python preprocess_new_data.py
+    deps:
+      - preprocess_new_data.py
+      - data/new_data
+      - data/processed/flash_drought_dataset.parquet
+    outs:
+      - data/processed/training_dataset.parquet
+      - data/processed/latest_batch.parquet
+      - artifacts/metadata/data_version.txt:
+          cache: false
   monitor:
-    cmd: python monitor.py
+    cmd: python monitor.py --data data/processed/training_dataset.parquet --current-data data/processed/latest_batch.parquet
     deps:
       - monitor.py
-      - data/processed/flash_drought_dataset.parquet
+      - data/processed/training_dataset.parquet
+      - data/processed/latest_batch.parquet
     outs:
       - reports/drift_report.json:
           cache: false
@@ -12,10 +24,10 @@ stages:
       - reports/drift_summary.png:
           cache: false
   train:
-    cmd: python model.py
+    cmd: python model.py --data data/processed/training_dataset.parquet
     deps:
       - model.py
-      - data/processed/flash_drought_dataset.parquet
+      - data/processed/training_dataset.parquet
     outs:
       - artifacts/models/lightgbm_model.joblib
       - artifacts/preprocessing/feature_columns.json:

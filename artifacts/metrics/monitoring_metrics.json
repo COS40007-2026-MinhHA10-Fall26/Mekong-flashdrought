@@ -1,9 +1,9 @@
 {
-  "timestamp": "2026-11-13T04:27:43.048990+00:00",
+  "timestamp": "2026-11-14T03:44:26.052419+00:00",
   "overall_status": "SIGNIFICANT_DRIFT",
   "retrain_required": true,
-  "max_psi": 4.3148,
-  "max_psi_feature": "oni_lag1",
-  "significant_features_count": 7,
-  "recommendation": "Model retraining triggered: 7 features exhibit significant drift, including key climate drivers ['t2m_c', 'oni_lag1']."
+  "max_psi": 12.3671,
+  "max_psi_feature": "month",
+  "significant_features_count": 29,
+  "recommendation": "Model retraining triggered: 29 features exhibit significant drift, including key climate drivers ['rzsm', 'swvl1', 't2m_c', 'rain_14d', 'vpd_proxy', 'oni_lag1']."
 }
