@@ -10,9 +10,9 @@ env/
 # Large Datasets & Caches (Keep repo lightweight for Git)
 data/raw/*.zip
 data/interim/
-data/processed/*
-!data/processed/*.dvc
-!data/processed/.gitignore
+# Ignore files, not the folder: a `data/processed/*` pattern makes DVC treat the whole folder as
+# git-ignored, so it never finds data/processed/*.dvc and a plain `dvc pull`/`dvc push` skips them
+data/processed/*.parquet
 data/probe/
 mlruns/
 mlflow.db
