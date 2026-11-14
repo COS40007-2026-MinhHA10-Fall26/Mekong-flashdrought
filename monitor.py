@@ -17,6 +17,8 @@ Conforms to Studio Activity 9:
 
 import argparse
 import json
+import os
+import sys
 import time
 import warnings
 from datetime import UTC, datetime
@@ -53,13 +55,14 @@ def compute_feature_drift_psi(
     current: np.ndarray,
     num_bins: int = 10,
     epsilon: float = 1e-4,
+    critical_threshold: float = 0.25,
 ) -> tuple[float, str]:
     """Calculate the Population Stability Index (PSI) between reference and current feature data.
 
     Criteria (Studio 9 & Basel Committee on Banking Supervision):
     - PSI < 0.10: NO_DRIFT (stable distribution).
     - 0.10 <= PSI < 0.25: MODERATE_DRIFT (slight distribution shift, monitoring advised).
-    - PSI >= 0.25: SIGNIFICANT_DRIFT (substantial distribution shift, triggers retraining).
+    - PSI >= critical_threshold (default 0.25): SIGNIFICANT_DRIFT (triggers retraining).
     """
     ref_clean = reference[~np.isnan(reference)]
     cur_clean = current[~np.isnan(current)]
@@ -83,7 +86,7 @@ def compute_feature_drift_psi(
 
     if psi_score < 0.10:
         status = "NO_DRIFT"
-    elif psi_score < 0.25:
+    elif psi_score < critical_threshold:
         status = "MODERATE_DRIFT"
     else:
         status = "SIGNIFICANT_DRIFT"
@@ -112,6 +115,7 @@ def run_monitoring(
     data_path: Path = DATA_PATH,
     current_year: int | None = None,
     psi_critical_threshold: float = 0.25,
+    current_data_path: Path | None = None,
 ) -> dict:
     """Execute automated drift monitoring workflow."""
     t_start = time.time()
@@ -142,8 +146,14 @@ def run_monitoring(
     # Define Reference Baseline (2000-2014)
     ref_df = df[df["year"] <= BASELINE_TRAIN_END_YEAR]
 
-    # Define Current Stream: if current_year is provided, filter; otherwise use prospective 2026 data
-    if current_year is not None:
+    # Define Current Stream: an explicit batch file wins, then current_year, else prospective 2026 data
+    if current_data_path is not None:
+        if not current_data_path.exists():
+            raise FileNotFoundError(f"Current-data file not found at '{current_data_path}'.")
+        curr_df = pd.read_parquet(current_data_path)
+        curr_desc = f"Operational Batch ({current_data_path.name})"
+        feature_cols = [c for c in feature_cols if c in curr_df.columns]
+    elif current_year is not None:
         curr_df = df[df["year"] == current_year]
         curr_desc = f"Calendar Year {current_year}"
     else:
@@ -167,7 +177,9 @@ def run_monitoring(
     moderate_drift_features = []
 
     for f in feature_cols:
-        psi, psi_status = compute_feature_drift_psi(ref_df[f].values, curr_df[f].values)
+        psi, psi_status = compute_feature_drift_psi(
+            ref_df[f].values, curr_df[f].values, critical_threshold=psi_critical_threshold
+        )
         ks_stat, ks_pval, ks_drift = compute_ks_drift(ref_df[f].values, curr_df[f].values)
 
         results[f] = {
@@ -187,7 +199,7 @@ def run_monitoring(
             moderate_drift_features.append(f)
 
     # 2. Automated Retraining Decision Trigger
-    # Trigger retrain if any critical feature has PSI >= psi_critical_threshold
+    # Features count as significant when PSI >= psi_critical_threshold (--psi-threshold)
     # Critical climate drivers: temperature (t2m_c), soil moisture (rzsm), evaporative deficit (vpd_proxy), rainfall (rain_14d), ENSO (oni_lag1)
     critical_climate_features = {"t2m_c", "rzsm", "vpd_proxy", "rain_14d", "oni_lag1", "swvl1"}
     critical_drift_hit = [f for f in significant_drift_features if f in critical_climate_features]
@@ -275,6 +287,12 @@ def run_monitoring(
         f.write(f"[{now_iso}] STREAM: {curr_desc} | STATUS: {overall_status} | RETRAIN: {retrain_required} | MAX_PSI: {sorted_psi[0][1]:.4f} ({sorted_psi[0][0]})\n")
     print(f"[+] Monitoring log appended: {DRIFT_LOG_PATH.resolve()}", flush=True)
 
+    # E) Expose the decision to GitHub Actions (step output) when running in CI
+    github_output = os.environ.get("GITHUB_OUTPUT")
+    if github_output:
+        with open(github_output, "a", encoding="utf-8") as f:
+            f.write(f"retrain_required={str(retrain_required).lower()}\n")
+
     # D) reports/drift_summary.png (Visual Bar Chart)
     top15 = sorted_psi[:15][::-1]
     y_pos = np.arange(len(top15))
@@ -286,7 +304,7 @@ def run_monitoring(
     plt.barh(y_pos, scores, color=colors, edgecolor="black", alpha=0.85)
     plt.yticks(y_pos, names, fontsize=10)
     plt.axvline(0.10, color="#f39c12", linestyle="--", lw=1.5, label="Warning Threshold (PSI = 0.10)")
-    plt.axvline(0.25, color="#e74c3c", linestyle="--", lw=1.8, label="Retrain Trigger (PSI = 0.25)")
+    plt.axvline(psi_critical_threshold, color="#e74c3c", linestyle="--", lw=1.8, label=f"Retrain Trigger (PSI = {psi_critical_threshold})")
     plt.xlabel("Population Stability Index (PSI)", fontsize=11, fontweight="bold")
     plt.title(f"Operational Data Drift Audit: Baseline vs {curr_desc}", fontsize=12, fontweight="bold")
     plt.grid(True, linestyle="--", alpha=0.4)
@@ -304,14 +322,30 @@ def main() -> None:
     """Parse command line arguments and execute drift monitoring."""
     parser = argparse.ArgumentParser(description="Operational Drift Monitoring for Mekong Flash Drought")
     parser.add_argument("--data", type=str, default=str(DATA_PATH), help="Path to input parquet dataset")
+    parser.add_argument(
+        "--current-data",
+        type=str,
+        default=None,
+        help="Optional parquet file used as the operational stream (reference stays years <= 2014 from --data)",
+    )
     parser.add_argument("--current-year", type=int, default=None, help="Specific calendar year to audit against baseline")
-    parser.add_argument("--psi-threshold", type=float, default=0.25, help="Critical PSI threshold to trigger retraining")
+    parser.add_argument(
+        "--psi-threshold",
+        type=float,
+        default=float(os.environ.get("PSI_THRESHOLD", 0.25)),
+        help="Critical PSI threshold to trigger retraining (default: $PSI_THRESHOLD or 0.25)",
+    )
     args = parser.parse_args()
+
+    # Windows consoles default to cp1252 and crash on the emoji status flags
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
 
     run_monitoring(
         data_path=Path(args.data),
         current_year=args.current_year,
         psi_critical_threshold=args.psi_threshold,
+        current_data_path=Path(args.current_data) if args.current_data else None,
     )
 
 
