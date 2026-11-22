@@ -4,27 +4,33 @@ Forecasting Mekong Flash Drought with 7-Day Lead Time.
 COS40007 Applied Project Task 3: Scaling & Monitoring AI Systems.
 
 Architecture & Enhancements:
-1. Model: Regularized LightGBM (depth=3, colsample=0.5, subsample=0.8, importance_type="gain")
+1. Model: Regularized LightGBM with Bagging (depth=3, colsample=0.5, subsample=0.8,
+   subsample_freq=1, reg_alpha=0.1, reg_lambda=1.0, importance_type="gain")
    to prevent overfitting on macro teleconnections and prioritize local hydrometeorological drivers.
-2. Temporal Validation (2015-2018): Independent period for objective decision threshold tuning
-   (maximizing Critical Success Index) and Isotonic probability calibration.
-3. Strict Independent Test Set (2019-2025): Rigorous hold-out evaluation on 7 full dry seasons.
-4. Comprehensive Metric Exports:
+2. Leakage-Free Preprocessing: Imputation medians computed strictly on the training set (2000-2014)
+   and preserved in artifacts/preprocessing/feature_imputers.json.
+3. Temporal Validation (2015-2018): Independent period for objective decision threshold tuning
+   (maximizing Critical Success Index with asymmetric disaster cost minimization) and
+   validation-gated probability calibration (comparing Isotonic Regression vs Platt Scaling).
+4. Strict Independent Test Set (2019-2025): Rigorous hold-out evaluation on 7 full dry seasons.
+5. Comprehensive Metric Exports:
    - reports/pipeline_b/test_predictions.csv (row-level predictions, scores, and alert tiers)
    - reports/pipeline_b/evaluation_metrics.json & evaluation_metrics.csv
    - reports/pipeline_b/confusion_matrix.csv
    - reports/pipeline_b/alert_tier_metrics.csv
    - reports/pipeline_b/subgroup_metrics.csv
    - reports/pipeline_b/run_manifest.json
-5. Standalone Publication-Grade Figures in reports/pipeline_b/figures/:
+6. Standalone Publication-Grade Figures in reports/pipeline_b/figures/:
    - fig_b_pr_curve.png
    - fig_b_roc_curve.png
    - fig_b_reliability.png
    - fig_b_threshold_csi.png
    - fig_b_confusion_matrix.png
-6. Standardized Studio 9 Centralized Artifacts:
+   - fig_b_alert_tradeoff.png
+7. Standardized Studio 9 Centralized Artifacts:
    - artifacts/models/lightgbm_model.joblib
    - artifacts/preprocessing/feature_columns.json
+   - artifacts/preprocessing/feature_imputers.json
    - artifacts/metrics/evaluation_metrics.json
    - artifacts/metadata/model_version.txt & last_retrain.txt
    - metrics.txt & model_results.png (quad-panel diagnostic)
@@ -53,6 +59,7 @@ import numpy as np
 import pandas as pd
 from sklearn.calibration import calibration_curve
 from sklearn.isotonic import IsotonicRegression
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     average_precision_score,
     brier_score_loss,
@@ -116,9 +123,11 @@ def calculate_contingency_fast(y_true: np.ndarray, y_pred: np.ndarray) -> dict[s
     tn = int(((y_pred == 0) & (y_true == 0)).sum())
     pod = tp / (tp + fn) if (tp + fn) > 0 else 0.0
     far = fp / (tp + fp) if (tp + fp) > 0 else 0.0
+    precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
     csi = tp / (tp + fn + fp) if (tp + fn + fp) > 0 else 0.0
     f1 = 2 * tp / (2 * tp + fp + fn) if (2 * tp + fp + fn) > 0 else 0.0
     bias = (tp + fp) / (tp + fn) if (tp + fn) > 0 else 0.0
+    cost = 15 * fn + fp
     return {
         "TP": tp,
         "FP": fp,
@@ -126,9 +135,11 @@ def calculate_contingency_fast(y_true: np.ndarray, y_pred: np.ndarray) -> dict[s
         "TN": tn,
         "POD": float(pod),
         "FAR": float(far),
+        "Precision": float(precision),
         "CSI": float(csi),
         "F1": float(f1),
         "BIAS": float(bias),
+        "Cost": int(cost),
     }
 
 
@@ -177,17 +188,24 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
     ]
     feature_cols = [c for c in df.columns if c not in drop_cols and pd.api.types.is_numeric_dtype(df[c])]
 
-    X = df[feature_cols].fillna(0)
-    y = df[target_col].astype(int)
-
     # 2. Temporal Splits (Strictly Chronological, Leakage-Free)
     train_mask = df["year"] <= TRAIN_END_YEAR
     val_mask = (df["year"] >= VAL_START_YEAR) & (df["year"] <= VAL_END_YEAR)
     test_mask = (df["year"] >= TEST_START_YEAR) & (df["year"] <= TEST_END_YEAR)
 
-    X_train, y_train = X[train_mask], y[train_mask]
-    X_val, y_val = X[val_mask], y[val_mask]
-    X_test, y_test = X[test_mask], y[test_mask]
+    y_train = df.loc[train_mask, target_col].astype(int)
+    y_val = df.loc[val_mask, target_col].astype(int)
+    y_test = df.loc[test_mask, target_col].astype(int)
+
+    # Leakage-Free Imputation: Fit medians strictly on X_train
+    X_train_raw = df.loc[train_mask, feature_cols]
+    X_val_raw = df.loc[val_mask, feature_cols]
+    X_test_raw = df.loc[test_mask, feature_cols]
+
+    train_medians = X_train_raw.median().fillna(0.0)
+    X_train = X_train_raw.fillna(train_medians)
+    X_val = X_val_raw.fillna(train_medians)
+    X_test = X_test_raw.fillna(train_medians)
 
     # Pre-flight data integrity validation
     assert len(X_train) > 0, "Training set is empty!"
@@ -204,7 +222,7 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
     print(f"[*] Test Split       ({TEST_START_YEAR}-{TEST_END_YEAR}) : {len(X_test):,} samples | Positives: {y_test.sum()} ({y_test.mean():.3%})", flush=True)
     print(f"[*] Feature Space    : {len(feature_cols)} features", flush=True)
 
-    # 3. Optimized Regularized LightGBM Training (with importance_type="gain")
+    # 3. Optimized Regularized LightGBM Training (with Bagging and Regularization)
     clf = lgb.LGBMClassifier(
         n_estimators=150,
         learning_rate=0.04,
@@ -212,6 +230,9 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
         num_leaves=7,
         colsample_bytree=0.5,
         subsample=0.8,
+        subsample_freq=1,      # Stochastic row bagging enabled
+        reg_alpha=0.1,         # L1 regularization
+        reg_lambda=1.0,        # L2 regularization
         random_state=42,
         n_jobs=1,
         importance_type="gain",
@@ -227,10 +248,36 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
     p_val_raw = clf.predict_proba(X_val)[:, 1]
     p_test_raw = clf.predict_proba(X_test)[:, 1]
 
-    # 5. Probability Calibration (Isotonic Regression on Validation Split)
+    # 5. Model-Agnostic Probability Calibration Gated by Validation Brier Score
+    brier_val_raw = float(brier_score_loss(y_val, p_val_raw))
+
+    # Candidate A: Isotonic Regression
     iso = IsotonicRegression(out_of_bounds="clip", y_min=0.0, y_max=1.0)
     iso.fit(p_val_raw, y_val.values)
-    p_test_cal = np.clip(iso.predict(p_test_raw), 0.0, 1.0)
+    p_val_iso = np.clip(iso.predict(p_val_raw), 0.0, 1.0)
+    brier_val_iso = float(brier_score_loss(y_val, p_val_iso))
+
+    # Candidate B: Platt Scaling (Sigmoid / Logistic Regression)
+    platt = LogisticRegression(solver="lbfgs", max_iter=1000)
+    platt.fit(p_val_raw.reshape(-1, 1), y_val.values)
+    p_val_platt = platt.predict_proba(p_val_raw.reshape(-1, 1))[:, 1]
+    brier_val_platt = float(brier_score_loss(y_val, p_val_platt))
+
+    # Select calibrator with minimal validation Brier loss
+    cal_candidates = [
+        ("isotonic", brier_val_iso, iso),
+        ("platt", brier_val_platt, platt),
+    ]
+    cal_candidates.sort(key=lambda x: x[1])
+    best_cal_name, best_val_cal_brier, best_calibrator = cal_candidates[0]
+
+    if best_cal_name == "isotonic":
+        p_test_cal = np.clip(iso.predict(p_test_raw), 0.0, 1.0)
+    else:
+        p_test_cal = platt.predict_proba(p_test_raw.reshape(-1, 1))[:, 1]
+
+    print(f"[*] Calibration Selection on Validation: Raw={brier_val_raw:.6f} | Isotonic={brier_val_iso:.6f} | Platt={brier_val_platt:.6f}", flush=True)
+    print(f"    -> Selected: '{best_cal_name}' (Val Brier={best_val_cal_brier:.6f})", flush=True)
 
     # 6. Discrimination & Probabilistic Skill Metrics
     val_roc = float(roc_auc_score(y_val, p_val_raw))
@@ -244,11 +291,13 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
     brier_clim = float(brier_score_loss(y_test, np.full_like(y_test, p_clim, dtype=float)))
     bss = float(1.0 - (brier_cal / brier_clim)) if brier_clim > 0 else 0.0
 
-    # 7. Operational Decision Threshold Optimization on Validation Set (Maximizing CSI)
-    th_grid = np.linspace(0.005, 0.20, 100)
+    # 7. Operational Decision Threshold Optimization on Validation Set
+    # Maximizes CSI subject to minimizing asymmetric disaster cost: Cost = 15 * FN + 1 * FP
+    th_grid = np.linspace(0.005, 0.20, 200)
     val_csi_list, val_f1_list, val_pod_list, val_far_list = [], [], [], []
-    best_th = 0.05
+    best_th = 0.04
     best_val_csi = -1.0
+    best_val_cost = 999999
     y_v = y_val.values
 
     for th in th_grid:
@@ -258,11 +307,13 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
         val_f1_list.append(sc["F1"])
         val_pod_list.append(sc["POD"])
         val_far_list.append(sc["FAR"])
-        if sc["CSI"] > best_val_csi:
+        # Primary objective: maximize CSI; Secondary tie-breaker: minimize asymmetric disaster cost
+        if sc["CSI"] > best_val_csi or (abs(sc["CSI"] - best_val_csi) < 1e-4 and sc["Cost"] < best_val_cost):
             best_val_csi = sc["CSI"]
+            best_val_cost = sc["Cost"]
             best_th = float(th)
 
-    print(f"[*] Optimal Decision Threshold (Val CSI={best_val_csi:.4f}): tau* = {best_th:.4f}", flush=True)
+    print(f"[*] Optimal Decision Threshold (Val CSI={best_val_csi:.4f}, Cost={best_val_cost}): tau* = {best_th:.4f}", flush=True)
 
     # 8. Evaluate on Test Set
     pred_test_opt = (p_test_raw >= best_th).astype(int)
@@ -274,10 +325,10 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
 
     # Multi-Tier Operational Warning System
     alert_tiers = {
-        "Advisory (Early Warning)": 0.01,
-        "Watch (Elevated Risk)": 0.03,
+        "Advisory (Early Warning)": 0.010,
+        "Watch (Elevated Risk)": 0.025,
         "Warning (Imminent Onset)": best_th,
-        "Emergency Critical Alert": 0.10,
+        "Emergency Critical Alert": 0.100,
     }
     tier_results = {}
     for tier_name, tier_th in alert_tiers.items():
@@ -316,6 +367,7 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
     print(f"  [Operational Threshold tau* = {best_th:.4f}]", flush=True)
     print(f"  • POD (Prob. of Detection)   : {m_opt['POD']:.4f} ({m_opt['TP']}/{m_opt['TP']+m_opt['FN']} droughts detected)", flush=True)
     print(f"  • FAR (False Alarm Ratio)    : {m_opt['FAR']:.4f}", flush=True)
+    print(f"  • Precision                  : {m_opt['Precision']:.4f}", flush=True)
     print(f"  • CSI (Critical Success Idx) : {m_opt['CSI']:.4f}", flush=True)
     print(f"  • F1-Score                   : {m_opt['F1']:.4f}", flush=True)
     print(f"  • Confusion Matrix           : TP={m_opt['TP']}, FP={m_opt['FP']}, FN={m_opt['FN']}, TN={m_opt['TN']}", flush=True)
@@ -324,7 +376,7 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
     for t_name, t_metrics in tier_results.items():
         print(f"    - {t_name:<30} [th={alert_tiers[t_name]:.3f}]: "
               f"POD={t_metrics['POD']:5.1%} ({t_metrics['TP']:2d}/{m_opt['TP']+m_opt['FN']}) | "
-              f"FAR={t_metrics['FAR']:5.1%} | CSI={t_metrics['CSI']:.4f} | False Alarms={t_metrics['FP']}", flush=True)
+              f"FAR={t_metrics['FAR']:5.1%} | Prec={t_metrics['Precision']:5.2%} | CSI={t_metrics['CSI']:.4f} | FP={t_metrics['FP']}", flush=True)
     print("-" * 70, flush=True)
     print("  [Subgroup & Regional Breakdown]", flush=True)
     print(f"    - Inland Provinces (ROC={roc_inland:.4f}): POD={m_inland['POD']:5.1%} ({m_inland['TP']:2d}/{m_inland['TP']+m_inland['FN']}) | CSI={m_inland['CSI']:.4f}", flush=True)
@@ -347,12 +399,12 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
         else:
             assigned_tiers.append("None")
 
-    # 11. EXPORT PREDICTIONS-LEVEL CSV (Section 4.2)
+    # 11. EXPORT PREDICTIONS-LEVEL CSV
     meta_cols = [c for c in ["point_id", "lat", "lon", "year", "pentad", "month", "start_date", "end_date"] if c in df_test.columns]
     pred_df = df_test[meta_cols].copy()
     pred_df["y_true"] = y_test.values
-    pred_df["prob_raw"] = np.round(p_test_raw, 5)
-    pred_df["prob_calibrated"] = np.round(p_test_cal, 5)
+    pred_df["prob_raw"] = np.round(p_test_raw, 7)
+    pred_df["prob_calibrated"] = np.round(p_test_cal, 7)
     pred_df["operational_threshold"] = round(best_th, 4)
     pred_df["predicted_class"] = pred_test_opt
     pred_df["alert_tier"] = assigned_tiers
@@ -361,11 +413,11 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
     pred_df.to_csv(pred_csv_path, index=False)
     print(f"[+] Prediction-level CSV exported: {pred_csv_path} ({len(pred_df):,} rows)", flush=True)
 
-    # 12. EXPORT MACHINE-READABLE EVALUATION METRICS (Section 4.3)
+    # 12. EXPORT MACHINE-READABLE EVALUATION METRICS
     # A) evaluation_metrics.json
     eval_json = {
         "timestamp": datetime.now(UTC).isoformat(),
-        "model_version": "v2.0.0-regularized-calibrated",
+        "model_version": "v2.1.0-bagging-calibrated-leakfree",
         "pipeline": "Pipeline_B_Operational",
         "dataset": {
             "path": str(data_path),
@@ -383,7 +435,9 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
             "metric": "CSI",
             "optimal_threshold": best_th,
             "optimal_val_csi": best_val_csi,
+            "optimal_val_cost": best_val_cost,
             "val_roc_auc": val_roc,
+            "calibration_method": best_cal_name,
         },
         "test_evaluation": {
             "roc_auc": test_roc,
@@ -395,9 +449,11 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
             "operational_threshold": best_th,
             "pod": m_opt["POD"],
             "far": m_opt["FAR"],
+            "precision": m_opt["Precision"],
             "csi": m_opt["CSI"],
             "f1": m_opt["F1"],
             "frequency_bias": m_opt["BIAS"],
+            "cost": m_opt["Cost"],
             "tp": m_opt["TP"],
             "fp": m_opt["FP"],
             "fn": m_opt["FN"],
@@ -428,9 +484,11 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
         {"Metric": "Test Base Rate Prevalence", "Value": round(float(y_test.mean()), 5)},
         {"Metric": "Probability of Detection (POD / Recall)", "Value": round(m_opt["POD"], 4)},
         {"Metric": "False Alarm Ratio (FAR)", "Value": round(m_opt["FAR"], 4)},
+        {"Metric": "Precision (Positive Predictive Value)", "Value": round(m_opt["Precision"], 4)},
         {"Metric": "Critical Success Index (CSI / Threat Score)", "Value": round(m_opt["CSI"], 4)},
         {"Metric": "F1-Score", "Value": round(m_opt["F1"], 4)},
         {"Metric": "Frequency Bias", "Value": round(m_opt["BIAS"], 4)},
+        {"Metric": "Asymmetric Operational Cost (15*FN + FP)", "Value": m_opt["Cost"]},
         {"Metric": "Brier Score (Calibrated)", "Value": round(brier_cal, 5)},
         {"Metric": "Brier Score (Raw)", "Value": round(brier_raw, 5)},
         {"Metric": "Brier Score (Climatology Reference)", "Value": round(brier_clim, 5)},
@@ -477,6 +535,7 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
         "target_column": target_col,
         "lightgbm_hyperparameters": clf.get_params(),
         "optimal_threshold": best_th,
+        "calibration_model": best_cal_name,
         "output_files": [
             "reports/pipeline_b/test_predictions.csv",
             "reports/pipeline_b/evaluation_metrics.json",
@@ -489,14 +548,16 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
             "reports/pipeline_b/figures/fig_b_reliability.png",
             "reports/pipeline_b/figures/fig_b_threshold_csi.png",
             "reports/pipeline_b/figures/fig_b_confusion_matrix.png",
+            "reports/pipeline_b/figures/fig_b_alert_tradeoff.png",
             "artifacts/models/lightgbm_model.joblib",
+            "artifacts/preprocessing/feature_imputers.json",
         ]
     }
     with open(PIPELINE_B_DIR / "run_manifest.json", "w", encoding="utf-8") as f:
         json.dump(manifest_data, f, indent=2)
     print(f"[+] Run manifest exported to: {PIPELINE_B_DIR / 'run_manifest.json'}", flush=True)
 
-    # 13. EXPORT STANDALONE HIGH-RESOLUTION FIGURES (Section 4.4)
+    # 13. EXPORT STANDALONE HIGH-RESOLUTION FIGURES
     # A) Figure: PR Curve alone
     fig, ax = plt.subplots(figsize=(7, 5), dpi=300)
     prec, rec, pr_thresh = precision_recall_curve(y_test, p_test_raw)
@@ -506,12 +567,12 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
     idx_opt = np.argmin(np.abs(pr_thresh - best_th)) if len(pr_thresh) > 0 else 0
     if idx_opt < len(rec) and idx_opt < len(prec):
         ax.plot(rec[idx_opt], prec[idx_opt], "o", color="#ff7f0e", markersize=8,
-                label=f"Operational Threshold (tau* = {best_th:.4f}, POD = {m_opt['POD']:.1%})")
+                label=f"Operational Operating Point (tau* = {best_th:.4f}, POD = {m_opt['POD']:.1%})")
     ax.set_title("Mekong Flash Drought Precision-Recall Curve (Hold-out Test 2019-2025)", fontsize=11, fontweight="bold")
     ax.set_xlabel("Recall (Probability of Detection)", fontsize=10)
     ax.set_ylabel("Precision", fontsize=10)
     ax.set_xlim(-0.02, 1.02)
-    ax.set_ylim(-0.02, max(prec.max() * 1.1, 0.45))
+    ax.set_ylim(-0.01, 0.25)
     ax.grid(True, linestyle="--", alpha=0.4)
     ax.legend(loc="upper right", fontsize=8.5, frameon=True)
     plt.tight_layout()
@@ -540,7 +601,7 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
     prob_true_cal, prob_pred_cal = calibration_curve(y_test, p_test_cal, n_bins=8, strategy="uniform")
     ax.plot([0, 0.35], [0, 0.35], "k--", lw=1.2, label="Perfect Calibration (y = x)")
     ax.plot(prob_pred_raw, prob_true_raw, marker="o", lw=1.8, color="#d62728", label=f"Raw Model (Brier = {brier_raw:.5f})")
-    ax.plot(prob_pred_cal, prob_true_cal, marker="s", lw=2.0, color="#2ca02c", label=f"Calibrated (Brier = {brier_cal:.5f}, BSS = +{bss:.4f})")
+    ax.plot(prob_pred_cal, prob_true_cal, marker="s", lw=2.0, color="#2ca02c", label=f"Calibrated ({best_cal_name.title()}, Brier = {brier_cal:.5f}, BSS = +{bss:.4f})")
     ax.set_title("Probability Calibration Reliability Diagram (Test 2019-2025)", fontsize=11, fontweight="bold")
     ax.set_xlabel("Mean Predicted Probability", fontsize=10)
     ax.set_ylabel("Observed Empirical Fraction", fontsize=10)
@@ -590,7 +651,44 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
     plt.savefig(FIGURES_B_DIR / "fig_b_confusion_matrix.png", dpi=300)
     plt.close()
 
-    print(f"[+] All 5 standalone figures exported to: {FIGURES_B_DIR.resolve()}", flush=True)
+    # F) Figure: Operational Alert Tiers Trade-off (Figure 9 from Report)
+    fig, ax1 = plt.subplots(figsize=(7, 5), dpi=300)
+    tier_labels = ["Advisory\n(th=0.010)", "Watch\n(th=0.025)", f"Warning\n(tau*={best_th:.3f})", "Emergency\n(th=0.100)"]
+    pods = [tier_results[t]["POD"] * 100 for t in alert_tiers.keys()]
+    precisions = [tier_results[t]["Precision"] * 100 for t in alert_tiers.keys()]
+    x_pos = np.arange(len(tier_labels))
+    width = 0.35
+
+    bars1 = ax1.bar(x_pos - width/2, pods, width, label="Detection Rate (POD %)", color="#2b579a", edgecolor="black", alpha=0.9)
+    ax2 = ax1.twinx()
+    bars2 = ax2.bar(x_pos + width/2, precisions, width, label="Precision (%)", color="#e74c3c", edgecolor="black", alpha=0.9)
+
+    ax1.set_ylabel("Detection Rate / POD (%)", color="#2b579a", fontsize=10, fontweight="bold")
+    ax2.set_ylabel("Precision (%)", color="#e74c3c", fontsize=10, fontweight="bold")
+    ax1.set_xticks(x_pos)
+    ax1.set_xticklabels(tier_labels, fontsize=9.5)
+    ax1.set_title("Operational Alert Tier Trade-off: Detection Rate vs Precision", fontsize=11, fontweight="bold")
+    ax1.set_ylim(0, max(pods) * 1.15)
+    ax2.set_ylim(0, max(precisions) * 1.35)
+    ax1.grid(True, linestyle="--", alpha=0.3, axis="y")
+
+    # Add data values on bars
+    for bar in bars1:
+        h = bar.get_height()
+        ax1.text(bar.get_x() + bar.get_width()/2, h + 1.0, f"{h:.1f}%", ha="center", va="bottom", fontsize=8.5, color="#2b579a", fontweight="bold")
+    for bar in bars2:
+        h = bar.get_height()
+        ax2.text(bar.get_x() + bar.get_width()/2, h + 0.3, f"{h:.2f}%", ha="center", va="bottom", fontsize=8.5, color="#e74c3c", fontweight="bold")
+
+    lines1, labels1 = ax1.get_legend_handles_labels()
+    lines2, labels2 = ax2.get_legend_handles_labels()
+    ax1.legend(lines1 + lines2, labels1 + labels2, loc="upper right", fontsize=8.5, frameon=True)
+
+    plt.tight_layout()
+    plt.savefig(FIGURES_B_DIR / "fig_b_alert_tradeoff.png", dpi=300)
+    plt.close()
+
+    print(f"[+] All 6 standalone figures exported to: {FIGURES_B_DIR.resolve()}", flush=True)
 
     # 14. Save Human-Readable metrics.txt
     with open(METRICS_PATH, "w", encoding="utf-8") as f:
@@ -615,7 +713,7 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
         f.write(f"Test ROC-AUC Score         : {test_roc:.4f}\n")
         f.write(f"PR-AUC (Average Precision) : {test_pr_auc:.4f}\n")
         f.write(f"Raw Brier Score Loss       : {brier_raw:.5f}\n")
-        f.write(f"Calibrated Brier Score Loss: {brier_cal:.5f}\n")
+        f.write(f"Calibrated Brier Score Loss: {brier_cal:.5f} ({best_cal_name})\n")
         f.write(f"Climatology Reference Brier: {brier_clim:.5f}\n")
         f.write(f"Brier Skill Score (BSS)    : {bss:.4f}\n\n")
 
@@ -624,9 +722,11 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
         f.write(f"Validation-Tuned Threshold : tau* = {best_th:.4f}\n")
         f.write(f"POD (Probability of Detect): {m_opt['POD']:.4f} ({m_opt['TP']}/{m_opt['TP']+m_opt['FN']} events)\n")
         f.write(f"FAR (False Alarm Ratio)    : {m_opt['FAR']:.4f}\n")
+        f.write(f"Precision                  : {m_opt['Precision']:.4f}\n")
         f.write(f"CSI (Critical Success Idx) : {m_opt['CSI']:.4f}\n")
         f.write(f"F1-Score (Operational)     : {m_opt['F1']:.4f}\n")
         f.write(f"Frequency Bias             : {m_opt['BIAS']:.4f}\n")
+        f.write(f"Asymmetric Disaster Cost   : {m_opt['Cost']}\n")
         f.write(f"Confusion Matrix (Test)    : TP={m_opt['TP']}, FP={m_opt['FP']}, FN={m_opt['FN']}, TN={m_opt['TN']}\n")
         f.write(f"Baseline F1 (th = 0.15)    : {m_base['F1']:.4f}\n")
         f.write(f"Baseline CSI (th = 0.15)   : {m_base['CSI']:.4f}\n\n")
@@ -636,7 +736,7 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
         for t_name, t_metrics in tier_results.items():
             f.write(f"{t_name:<28} [th={alert_tiers[t_name]:.3f}]: "
                     f"POD={t_metrics['POD']:5.1%} ({t_metrics['TP']:2d}/{m_opt['TP']+m_opt['FN']}) | "
-                    f"FAR={t_metrics['FAR']:5.1%} | CSI={t_metrics['CSI']:.4f} | False Alarms={t_metrics['FP']}\n")
+                    f"FAR={t_metrics['FAR']:5.1%} | Prec={t_metrics['Precision']:5.2%} | CSI={t_metrics['CSI']:.4f} | False Alarms={t_metrics['FP']}\n")
         f.write("\n")
 
         f.write("5. SUBGROUP REGIONAL & SEASONAL BREAKDOWN\n")
@@ -669,7 +769,7 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
 
     axes[0, 1].plot([0, 0.4], [0, 0.4], "k--", label="Perfect Calibration (y = x)")
     axes[0, 1].plot(prob_pred_raw, prob_true_raw, marker="o", lw=2, color="#d62728", label=f"Raw Model (Brier={brier_raw:.4f})")
-    axes[0, 1].plot(prob_pred_cal, prob_true_cal, marker="s", lw=2, color="#2ca02c", label=f"Calibrated (Brier={brier_cal:.4f})")
+    axes[0, 1].plot(prob_pred_cal, prob_true_cal, marker="s", lw=2, color="#2ca02c", label=f"Calibrated ({best_cal_name.title()}, Brier={brier_cal:.4f})")
     axes[0, 1].set_title("(B) Reliability Diagram (Calibration)", fontsize=12, fontweight="bold")
     axes[0, 1].set_xlabel("Mean Predicted Probability", fontsize=10)
     axes[0, 1].set_ylabel("Observed Empirical Fraction", fontsize=10)
@@ -705,19 +805,23 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
     plt.close()
     print(f"[+] Diagnostic quad-panel saved to: {RESULTS_PNG_PATH.resolve()}", flush=True)
 
-    # 16. Centralized Studio 9 Artifact Exports (FAIL LOUDLY IF ANY ERROR)
+    # 16. Centralized Studio 9 Artifact Exports
     model_artifact = {
         "model": clf,
-        "calibrator": iso,
+        "calibrator": best_calibrator,
+        "calibrator_type": best_cal_name,
         "threshold": best_th,
         "features": feature_cols,
+        "medians": train_medians.to_dict(),
         "metrics": {
             "test_roc": test_roc,
             "test_pr_auc": test_pr_auc,
             "pod": m_opt["POD"],
             "far": m_opt["FAR"],
+            "precision": m_opt["Precision"],
             "csi": m_opt["CSI"],
             "f1": m_opt["F1"],
+            "brier_cal": brier_cal,
         }
     }
     model_save_path = MODELS_DIR / "lightgbm_model.joblib"
@@ -728,8 +832,12 @@ def train_and_evaluate(data_path: Path = DATA_PATH) -> None:
         json.dump({"feature_columns": feature_cols, "total_features": len(feature_cols)}, f, indent=2)
     print(f"[+] Feature list exported: {(PREPROC_DIR / 'feature_columns.json').resolve()}", flush=True)
 
+    with open(PREPROC_DIR / "feature_imputers.json", "w", encoding="utf-8") as f:
+        json.dump(train_medians.to_dict(), f, indent=2)
+    print(f"[+] Leak-free imputers exported: {(PREPROC_DIR / 'feature_imputers.json').resolve()}", flush=True)
+
     with open(METADATA_DIR / "model_version.txt", "w", encoding="utf-8") as f:
-        f.write("v2.0.0-regularized-calibrated\n")
+        f.write("v2.1.0-bagging-calibrated-leakfree\n")
     with open(METADATA_DIR / "last_retrain.txt", "w", encoding="utf-8") as f:
         f.write(datetime.now(UTC).isoformat() + "\n")
     print(f"[+] Studio 9 metadata exported: {(METADATA_DIR / 'model_version.txt').resolve()}", flush=True)

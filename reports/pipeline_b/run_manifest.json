@@ -1,5 +1,5 @@
 {
-  "execution_utc": "2026-11-22T15:23:39.593113+00:00",
+  "execution_utc": "2026-11-22T16:19:07.145597+00:00",
   "python_version": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
   "platform": "Windows-11-10.0.26300-SP0",
   "lightgbm_version": "4.7.0",
@@ -23,14 +23,15 @@
     "num_leaves": 7,
     "objective": null,
     "random_state": 42,
-    "reg_alpha": 0.0,
-    "reg_lambda": 0.0,
+    "reg_alpha": 0.1,
+    "reg_lambda": 1.0,
     "subsample": 0.8,
     "subsample_for_bin": 200000,
-    "subsample_freq": 0,
+    "subsample_freq": 1,
     "verbose": -1
   },
-  "optimal_threshold": 0.04242424242424243,
+  "optimal_threshold": 0.038316582914572864,
+  "calibration_model": "isotonic",
   "output_files": [
     "reports/pipeline_b/test_predictions.csv",
     "reports/pipeline_b/evaluation_metrics.json",
@@ -43,6 +44,8 @@
     "reports/pipeline_b/figures/fig_b_reliability.png",
     "reports/pipeline_b/figures/fig_b_threshold_csi.png",
     "reports/pipeline_b/figures/fig_b_confusion_matrix.png",
-    "artifacts/models/lightgbm_model.joblib"
+    "reports/pipeline_b/figures/fig_b_alert_tradeoff.png",
+    "artifacts/models/lightgbm_model.joblib",
+    "artifacts/preprocessing/feature_imputers.json"
   ]
 }

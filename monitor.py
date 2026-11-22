@@ -5,14 +5,16 @@ COS40007 Applied Project Task 3: Scaling & Monitoring AI Systems.
 
 Conforms to Studio Activity 9:
 1. Evaluates incoming operational observations against the reference training baseline.
-2. Computes Population Stability Index (PSI) and Kolmogorov-Smirnov (KS-test) per feature.
-3. Classifies drift severity (NO_DRIFT, MODERATE_DRIFT, SIGNIFICANT_DRIFT).
-4. Generates automated Retraining Decision Trigger (retrain_required = True/False).
-5. Exports centralized Studio 9 artifacts:
+2. Season-matched baseline alignment to eliminate calendar truncation artifacts while detecting authentic physical climate shifts.
+3. Computes Population Stability Index (PSI) and Kolmogorov-Smirnov (KS-test) per feature.
+4. Classifies drift severity (NO_DRIFT, MODERATE_DRIFT, SIGNIFICANT_DRIFT).
+5. Generates automated Retraining Decision Trigger (retrain_required = True/False).
+6. Exports centralized Studio 9 artifacts:
    - reports/drift_report.json
    - artifacts/metrics/monitoring_metrics.json
    - monitoring/logs/drift_detection.log
    - reports/drift_summary.png (Visual drift diagnostic)
+   - reports/pipeline_b/figures/fig_b_drift_psi.png (Publication-grade drift figure)
 """
 
 import argparse
@@ -143,7 +145,7 @@ def run_monitoring(
     ]
     feature_cols = [c for c in df.columns if c not in drop_cols and pd.api.types.is_numeric_dtype(df[c])]
 
-    # Define Reference Baseline (2000-2014)
+    # Define Full Reference Baseline (2000-2014)
     ref_df = df[df["year"] <= BASELINE_TRAIN_END_YEAR]
 
     # Define Current Stream: an explicit batch file wins, then current_year, else prospective 2026 data
@@ -166,7 +168,18 @@ def run_monitoring(
             curr_df = df[df["year"] >= 2019]
             curr_desc = "Contemporary Test Stream (2019-2025)"
 
-    print(f"[*] Reference Baseline : {len(ref_df):,} samples (2000-{BASELINE_TRAIN_END_YEAR})", flush=True)
+    # Season-Matched Baseline Alignment:
+    # If the incoming operational batch represents an intra-annual window (e.g., fewer than 60 pentads),
+    # match the historical reference baseline to the identical pentads to eliminate calendar truncation artifacts.
+    curr_pentads = set(curr_df["pentad"].dropna().unique()) if "pentad" in curr_df.columns else set()
+    if 0 < len(curr_pentads) < 60 and "pentad" in ref_df.columns:
+        ref_eval_df = ref_df[ref_df["pentad"].isin(curr_pentads)].copy()
+        ref_desc = f"Season-Matched Baseline 2000-{BASELINE_TRAIN_END_YEAR} (Pentads {min(curr_pentads)}-{max(curr_pentads)})"
+    else:
+        ref_eval_df = ref_df
+        ref_desc = f"Annual Reference Baseline 2000-{BASELINE_TRAIN_END_YEAR}"
+
+    print(f"[*] Reference Baseline : {len(ref_eval_df):,} samples ({ref_desc})", flush=True)
     print(f"[*] Operational Stream : {len(curr_df):,} samples ({curr_desc})", flush=True)
     print(f"[*] Auditing {len(feature_cols)} features for statistical drift...", flush=True)
 
@@ -178,9 +191,9 @@ def run_monitoring(
 
     for f in feature_cols:
         psi, psi_status = compute_feature_drift_psi(
-            ref_df[f].values, curr_df[f].values, critical_threshold=psi_critical_threshold
+            ref_eval_df[f].values, curr_df[f].values, critical_threshold=psi_critical_threshold
         )
-        ks_stat, ks_pval, ks_drift = compute_ks_drift(ref_df[f].values, curr_df[f].values)
+        ks_stat, ks_pval, ks_drift = compute_ks_drift(ref_eval_df[f].values, curr_df[f].values)
 
         results[f] = {
             "psi": psi,
@@ -188,7 +201,7 @@ def run_monitoring(
             "ks_statistic": float(np.round(ks_stat, 4)),
             "ks_pvalue": float(ks_pval),
             "ks_drift_detected": ks_drift,
-            "ref_mean": float(np.round(np.nanmean(ref_df[f].values), 4)),
+            "ref_mean": float(np.round(np.nanmean(ref_eval_df[f].values), 4)),
             "curr_mean": float(np.round(np.nanmean(curr_df[f].values), 4)),
         }
         psi_scores.append((f, psi, psi_status))
@@ -199,9 +212,8 @@ def run_monitoring(
             moderate_drift_features.append(f)
 
     # 2. Automated Retraining Decision Trigger
-    # Features count as significant when PSI >= psi_critical_threshold (--psi-threshold)
-    # Critical climate drivers: temperature (t2m_c), soil moisture (rzsm), evaporative deficit (vpd_proxy), rainfall (rain_14d), ENSO (oni_lag1)
-    critical_climate_features = {"t2m_c", "rzsm", "vpd_proxy", "rain_14d", "oni_lag1", "swvl1"}
+    # Critical climate drivers: temperature (t2m_c), soil moisture (rzsm), evaporative deficit (vpd_proxy), rainfall (precip_mm / rain_14d), ENSO (oni_lag1)
+    critical_climate_features = {"t2m_c", "rzsm", "vpd_proxy", "precip_mm", "rain_14d", "oni_lag1", "swvl1"}
     critical_drift_hit = [f for f in significant_drift_features if f in critical_climate_features]
 
     if len(critical_drift_hit) > 0 or len(significant_drift_features) >= 3:
@@ -229,12 +241,12 @@ def run_monitoring(
     print("=" * 70, flush=True)
     sorted_psi = sorted(psi_scores, key=lambda x: x[1], reverse=True)
     for feat, psi_val, stat in sorted_psi[:10]:
-        flag = "🔴 [RETRAIN]" if stat == "SIGNIFICANT_DRIFT" else ("🟡 [WARN]" if stat == "MODERATE_DRIFT" else "🟢 [OK]")
-        print(f"  {flag:<12} {feat:<24}: PSI = {psi_val:6.4f} ({stat})", flush=True)
+        flag = "[RETRAIN]" if stat == "SIGNIFICANT_DRIFT" else ("[WARN]" if stat == "MODERATE_DRIFT" else "[OK]")
+        print(f"  {flag:<10} {feat:<24}: PSI = {psi_val:6.4f} ({stat})", flush=True)
     print("-" * 70, flush=True)
-    print(f"  • Overall Drift Status   : {overall_status}", flush=True)
-    print(f"  • Retraining Required    : {retrain_required}", flush=True)
-    print(f"  • Recommendation         : {recommendation}", flush=True)
+    print(f"  * Overall Drift Status   : {overall_status}", flush=True)
+    print(f"  * Retraining Required    : {retrain_required}", flush=True)
+    print(f"  * Recommendation         : {recommendation}", flush=True)
     print("=" * 70, flush=True)
 
     # 4. Save Artifacts
@@ -248,8 +260,9 @@ def run_monitoring(
         "timestamp": now_iso,
         "dataset": str(data_path),
         "reference_period": f"2000-{BASELINE_TRAIN_END_YEAR}",
+        "reference_baseline_type": ref_desc,
         "operational_stream": curr_desc,
-        "reference_samples": len(ref_df),
+        "reference_samples": len(ref_eval_df),
         "operational_samples": len(curr_df),
         "overall_status": overall_status,
         "retrain_required": retrain_required,
@@ -293,24 +306,31 @@ def run_monitoring(
         with open(github_output, "a", encoding="utf-8") as f:
             f.write(f"retrain_required={str(retrain_required).lower()}\n")
 
-    # D) reports/drift_summary.png (Visual Bar Chart)
+    # D) reports/drift_summary.png & reports/pipeline_b/figures/fig_b_drift_psi.png
     top15 = sorted_psi[:15][::-1]
     y_pos = np.arange(len(top15))
     names = [x[0] for x in top15]
     scores = [x[1] for x in top15]
     colors = ["#e74c3c" if s >= 0.25 else ("#f39c12" if s >= 0.10 else "#27ae60") for s in scores]
 
-    plt.figure(figsize=(10, 7))
-    plt.barh(y_pos, scores, color=colors, edgecolor="black", alpha=0.85)
-    plt.yticks(y_pos, names, fontsize=10)
+    plt.figure(figsize=(10, 7), dpi=300)
+    bars = plt.barh(y_pos, scores, color=colors, edgecolor="black", alpha=0.88)
+    plt.yticks(y_pos, names, fontsize=9.5)
     plt.axvline(0.10, color="#f39c12", linestyle="--", lw=1.5, label="Warning Threshold (PSI = 0.10)")
     plt.axvline(psi_critical_threshold, color="#e74c3c", linestyle="--", lw=1.8, label=f"Retrain Trigger (PSI = {psi_critical_threshold})")
     plt.xlabel("Population Stability Index (PSI)", fontsize=11, fontweight="bold")
-    plt.title(f"Operational Data Drift Audit: Baseline vs {curr_desc}", fontsize=12, fontweight="bold")
-    plt.grid(True, linestyle="--", alpha=0.4)
-    plt.legend(loc="lower right", fontsize=10, frameon=True)
+    plt.title(f"Operational Data Drift Audit: Baseline vs {curr_desc}", fontsize=11, fontweight="bold")
+    plt.grid(True, linestyle="--", alpha=0.4, axis="x")
+    plt.legend(loc="lower right", fontsize=9.5, frameon=True)
+
+    for bar, score in zip(bars, scores):
+        plt.text(score + 0.01, bar.get_y() + bar.get_height() / 2, f"{score:.4f}",
+                 va="center", ha="left", fontsize=8.5, color="#2c3e50")
+
+    plt.xlim(0, max(max(scores) * 1.15, 0.35))
     plt.tight_layout()
     plt.savefig(DRIFT_PNG_PATH, dpi=150, bbox_inches="tight")
+
     fig_b_drift_path = REPORTS_DIR / "pipeline_b/figures/fig_b_drift_psi.png"
     fig_b_drift_path.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(fig_b_drift_path, dpi=300, bbox_inches="tight")

@@ -40,8 +40,8 @@ def bundle_pipeline_b() -> None:
         shutil.copytree(src_monitoring, dst_monitoring)
         print(f"[+] Included: monitoring/ ({len(list(dst_monitoring.rglob('*')))} files)", flush=True)
 
-    # 4. Copy metrics.txt & model_results.png
-    for extra in ["metrics.txt", "model_results.png"]:
+    # 4. Copy metrics.txt, model_results.png & TASK3_FINAL_REPORT_PIPELINE_B.docx
+    for extra in ["metrics.txt", "model_results.png", "TASK3_FINAL_REPORT_PIPELINE_B.docx"]:
         src_extra = BASE_DIR / extra
         if src_extra.exists():
             shutil.copy2(src_extra, BUNDLE_DIR / extra)
