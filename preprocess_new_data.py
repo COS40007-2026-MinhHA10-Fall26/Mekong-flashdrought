@@ -102,7 +102,7 @@ def write_version_file(path: Path) -> None:
 
 def main() -> int:
     if not BASE_PATH.exists():
-        print(f"[!] Base dataset not found at {BASE_PATH} (run `dvc pull`).")
+        print(f"[!] Base dataset not found at {BASE_PATH}. Vui lòng kiểm tra file flash_drought_dataset.parquet cục bộ.")
         return 1
     base = pd.read_parquet(BASE_PATH)
     print(f"[*] Base dataset: {len(base):,} rows")

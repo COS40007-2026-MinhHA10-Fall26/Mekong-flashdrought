@@ -1,12 +1,44 @@
 {
-  "timestamp": "2026-11-14T03:43:06.246571+00:00",
-  "model_type": "LightGBM_Regularized_Calibrated",
-  "validation": {
-    "roc_auc": 0.9145025477355506,
-    "optimal_threshold": 0.04242424242424243,
-    "optimal_csi": 0.07142857142857142
+  "timestamp": "2026-11-22T15:23:39.586508+00:00",
+  "model_version": "v2.0.0-regularized-calibrated",
+  "pipeline": "Pipeline_B_Operational",
+  "dataset": {
+    "path": "data\\processed\\training_dataset.parquet",
+    "md5": "65c689b69a8a695d1441c5c78bba75f9",
+    "total_rows": 66130,
+    "feature_count": 36,
+    "target": "target_7d",
+    "temporal_splits": {
+      "train": {
+        "start_year": 2000,
+        "end_year": 2014,
+        "samples": 37026,
+        "positives": 138,
+        "prevalence": 0.0037271106789823366
+      },
+      "validation": {
+        "start_year": 2015,
+        "end_year": 2018,
+        "samples": 9928,
+        "positives": 44,
+        "prevalence": 0.004431909750201451
+      },
+      "test": {
+        "start_year": 2019,
+        "end_year": 2025,
+        "samples": 17374,
+        "positives": 118,
+        "prevalence": 0.006791757799010015
+      }
+    }
   },
-  "test": {
+  "validation_tuning": {
+    "metric": "CSI",
+    "optimal_threshold": 0.04242424242424243,
+    "optimal_val_csi": 0.07142857142857142,
+    "val_roc_auc": 0.9145025477355506
+  },
+  "test_evaluation": {
     "roc_auc": 0.9038501960506982,
     "pr_auc": 0.06636599283500483,
     "brier_raw": 0.006646880207244953,
@@ -76,6 +108,8 @@
   },
   "subgroups": {
     "inland": {
+      "samples": 13286,
+      "positives": 80,
       "roc_auc": 0.9289385506587914,
       "TP": 31,
       "FP": 324,
@@ -88,6 +122,8 @@
       "BIAS": 4.4375
     },
     "coastal": {
+      "samples": 4088,
+      "positives": 38,
       "roc_auc": 0.8405977907732293,
       "TP": 5,
       "FP": 61,
@@ -100,6 +136,9 @@
       "BIAS": 1.736842105263158
     },
     "dry_season": {
+      "samples": 8568,
+      "positives": 108,
+      "roc_auc": 0.8801232378951056,
       "TP": 34,
       "FP": 352,
       "FN": 74,
@@ -111,6 +150,9 @@
       "BIAS": 3.574074074074074
     },
     "monsoon_season": {
+      "samples": 8806,
+      "positives": 10,
+      "roc_auc": 0.8314006366530241,
       "TP": 2,
       "FP": 33,
       "FN": 8,

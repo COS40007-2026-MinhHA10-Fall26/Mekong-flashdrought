@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-11-14T03:44:26.052419+00:00",
+  "timestamp": "2026-11-22T15:23:31.759761+00:00",
   "dataset": "data\\processed\\training_dataset.parquet",
   "reference_period": "2000-2014",
   "operational_stream": "Operational Batch (latest_batch.parquet)",
@@ -144,8 +144,8 @@
     "rzsm_pentad_percentile": {
       "psi": 0.2841,
       "psi_status": "SIGNIFICANT_DRIFT",
-      "ks_statistic": 0.2469,
-      "ks_pvalue": 3.5619791683575574e-22,
+      "ks_statistic": 0.2577,
+      "ks_pvalue": 3.8651657882272414e-24,
       "ks_drift_detected": true,
       "ref_mean": 50.637,
       "curr_mean": 37.1732
@@ -315,8 +315,8 @@
     "pentad_cos": {
       "psi": 8.4622,
       "psi_status": "SIGNIFICANT_DRIFT",
-      "ks_statistic": 0.5179,
-      "ks_pvalue": 2.948985417479334e-101,
+      "ks_statistic": 0.5041,
+      "ks_pvalue": 1.3932964625116093e-95,
       "ks_drift_detected": true,
       "ref_mean": -0.0053,
       "curr_mean": -0.49
@@ -360,8 +360,8 @@
     "dist_coast_km": {
       "psi": 0.0,
       "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0,
-      "ks_pvalue": 1.0,
+      "ks_statistic": 0.0294,
+      "ks_pvalue": 0.8653383622660694,
       "ks_drift_detected": false,
       "ref_mean": 78.0129,
       "curr_mean": 78.0129

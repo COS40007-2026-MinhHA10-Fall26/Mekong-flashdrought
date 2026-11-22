@@ -311,8 +311,12 @@ def run_monitoring(
     plt.legend(loc="lower right", fontsize=10, frameon=True)
     plt.tight_layout()
     plt.savefig(DRIFT_PNG_PATH, dpi=150, bbox_inches="tight")
+    fig_b_drift_path = REPORTS_DIR / "pipeline_b/figures/fig_b_drift_psi.png"
+    fig_b_drift_path.parent.mkdir(parents=True, exist_ok=True)
+    plt.savefig(fig_b_drift_path, dpi=300, bbox_inches="tight")
     plt.close()
     print(f"[+] Visual drift dashboard saved to: {DRIFT_PNG_PATH.resolve()}", flush=True)
+    print(f"[+] Pipeline B figure exported to: {fig_b_drift_path.resolve()}", flush=True)
 
     print(f"\n[*] Monitoring audit completed in {time.time() - t_start:.2f}s!", flush=True)
     return report_dict

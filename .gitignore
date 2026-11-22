@@ -39,3 +39,8 @@ build/
 model_results.png
 metrics.txt
 model.h5
+
+# Local output bundles
+run_*.zip
+run_*/
+archive_*/

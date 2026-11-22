@@ -1,0 +1,20 @@
+Metric,Value
+Validation ROC-AUC,0.9145
+Validation Optimal CSI,0.0714
+Operational Threshold (tau*),0.0424
+Test ROC-AUC,0.9039
+Test PR-AUC (Average Precision),0.0664
+Test Base Rate Prevalence,0.00679
+Probability of Detection (POD / Recall),0.3051
+False Alarm Ratio (FAR),0.9145
+Critical Success Index (CSI / Threat Score),0.0716
+F1-Score,0.1336
+Frequency Bias,3.5678
+Brier Score (Calibrated),0.00673
+Brier Score (Raw),0.00665
+Brier Score (Climatology Reference),0.00676
+Brier Skill Score (BSS),0.0044
+True Positives (TP),36.0
+False Positives (FP),385.0
+False Negatives (FN),82.0
+True Negatives (TN),16871.0
