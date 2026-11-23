@@ -79,12 +79,12 @@ stages:
       size: 16380779
     - path: preprocess_new_data.py
       hash: md5
-      md5: 9f559d4355f0980f7c38f654eec3c613
-      size: 5591
+      md5: ecaafed1ca7f98618019eb56d8ab7bf7
+      size: 5741
     outs:
     - path: artifacts/metadata/data_version.txt
       hash: md5
-      md5: cebcdb89e172ae2b13d08573291e15e0
+      md5: 47057b090230a56512f175b1dbd137b2
       size: 99
     - path: data/processed/latest_batch.parquet
       hash: md5

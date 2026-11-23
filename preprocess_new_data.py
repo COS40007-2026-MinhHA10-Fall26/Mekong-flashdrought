@@ -91,6 +91,7 @@ def load_batches(base: pd.DataFrame) -> tuple[list[tuple[str, pd.DataFrame]], li
 
 
 def write_version_file(path: Path) -> None:
+    """Write the MD5 hash, row count and UTC timestamp of a dataset to data_version.txt."""
     md5 = hashlib.md5(path.read_bytes()).hexdigest()
     rows = len(pd.read_parquet(path))
     VERSION_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -101,8 +102,9 @@ def write_version_file(path: Path) -> None:
 
 
 def main() -> int:
+    """Validate new batches, merge them into the training dataset and return an exit code."""
     if not BASE_PATH.exists():
-        print(f"[!] Base dataset not found at {BASE_PATH}. Vui lòng kiểm tra file flash_drought_dataset.parquet cục bộ.")
+        print(f"[!] Base dataset not found at {BASE_PATH}. Run `dvc pull` to restore it.")
         return 1
     base = pd.read_parquet(BASE_PATH)
     print(f"[*] Base dataset: {len(base):,} rows")
