@@ -1,10 +1,10 @@
 {
-  "timestamp": "2026-11-22T16:19:07.139572+00:00",
+  "timestamp": "2026-11-23T15:53:15.745754+00:00",
   "model_version": "v2.1.0-bagging-calibrated-leakfree",
   "pipeline": "Pipeline_B_Operational",
   "dataset": {
     "path": "data\\processed\\training_dataset.parquet",
-    "md5": "65c689b69a8a695d1441c5c78bba75f9",
+    "md5": "6fb69d25e6d01b4c065d3a16a4f514ba",
     "total_rows": 66130,
     "feature_count": 36,
     "target": "target_7d",

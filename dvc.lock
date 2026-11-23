@@ -14,21 +14,21 @@ stages:
       size: 16348848
     - path: monitor.py
       hash: md5
-      md5: d623ad1fb75a854faeb6d2fe6e1fe039
-      size: 15057
+      md5: 132de2fa47b960d5407e7a49a1ec69b3
+      size: 16614
     outs:
     - path: artifacts/metrics/monitoring_metrics.json
       hash: md5
-      md5: 2cb8adfe30813ff1132d14cc08ed050d
-      size: 403
+      md5: e6e515cc7216d0fbbb7b8c3caa6c2784
+      size: 402
     - path: reports/drift_report.json
       hash: md5
-      md5: c97ed92f4c7c730bdd78d7e0bc00f8c5
-      size: 10483
+      md5: 0cc56e48a976ff2a17901b5644b09644
+      size: 10189
     - path: reports/drift_summary.png
       hash: md5
-      md5: 38aeeda8368212d2dde25bd3143abecf
-      size: 90957
+      md5: e85f2cdac120dd67d53908993839624a
+      size: 103718
   train:
     cmd: python model.py --data data/processed/training_dataset.parquet
     deps:
@@ -38,33 +38,33 @@ stages:
       size: 16348848
     - path: model.py
       hash: md5
-      md5: a076d6053f3c1d2f769fb971b52e9790
-      size: 24060
+      md5: fd1b6036a00e7635fe1f580f6b524c52
+      size: 46061
     outs:
     - path: artifacts/metadata/last_retrain.txt
       hash: md5
-      md5: 42dc48e4d92a303e04101f1359fcd3a9
+      md5: 7e19edad0ad83db6ab53a2d5790f0528
       size: 34
     - path: artifacts/metadata/model_version.txt
       hash: md5
-      md5: 668639f6547329021f56dfc381be48eb
-      size: 31
+      md5: a1d1e811ea38234b840af2f2c7f5da00
+      size: 36
     - path: artifacts/metrics/evaluation_metrics.json
       hash: md5
-      md5: a9df1bd233542f88f37818883e6e59dd
-      size: 3228
+      md5: e1b6cb46b64eed2497de17a9ba90636e
+      size: 4939
     - path: artifacts/models/lightgbm_model.joblib
       hash: md5
-      md5: 9ebfc6719ffdb987b52bcc57cb923021
-      size: 144399
+      md5: c63ae1016bc492ae855a35db8b155c93
+      size: 142294
     - path: artifacts/preprocessing/feature_columns.json
       hash: md5
       md5: d129b91db1acb413d4ef5a11e770a0d4
       size: 715
     - path: model_results.png
       hash: md5
-      md5: b5e760e46a444c1ec7c5f552f8eded44
-      size: 336889
+      md5: b5de82bc63347cdf45541af89139945a
+      size: 318426
   preprocess:
     cmd: python preprocess_new_data.py
     deps:
@@ -79,12 +79,12 @@ stages:
       size: 16380779
     - path: preprocess_new_data.py
       hash: md5
-      md5: 995d5f6bbb910ba634d2054084dea0a0
-      size: 5399
+      md5: 9f559d4355f0980f7c38f654eec3c613
+      size: 5591
     outs:
     - path: artifacts/metadata/data_version.txt
       hash: md5
-      md5: b3ff0f895a88e72b6438cdf145bf51cb
+      md5: cebcdb89e172ae2b13d08573291e15e0
       size: 99
     - path: data/processed/latest_batch.parquet
       hash: md5

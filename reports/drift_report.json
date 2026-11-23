@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-11-22T16:19:04.287480+00:00",
+  "timestamp": "2026-11-23T15:53:12.667182+00:00",
   "dataset": "data\\processed\\training_dataset.parquet",
   "reference_period": "2000-2014",
   "reference_baseline_type": "Season-Matched Baseline 2000-2014 (Pentads 44-55)",
@@ -134,10 +134,10 @@
       "curr_mean": 105.7
     },
     "rzsm_pentad_percentile": {
-      "psi": 0.2571,
+      "psi": 0.2597,
       "psi_status": "SIGNIFICANT_DRIFT",
-      "ks_statistic": 0.2453,
-      "ks_pvalue": 1.0134471895310606e-20,
+      "ks_statistic": 0.233,
+      "ks_pvalue": 1.0088511922040031e-18,
       "ks_drift_detected": true,
       "ref_mean": 50.0536,
       "curr_mean": 37.1732
@@ -298,18 +298,18 @@
     "pentad_sin": {
       "psi": 0.0,
       "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0833,
-      "ks_pvalue": 0.009347914947567001,
-      "ks_drift_detected": true,
+      "ks_statistic": 0.0,
+      "ks_pvalue": 1.0,
+      "ks_drift_detected": false,
       "ref_mean": -0.8214,
       "curr_mean": -0.8214
     },
     "pentad_cos": {
       "psi": 0.0,
       "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0833,
-      "ks_pvalue": 0.009347914947567001,
-      "ks_drift_detected": true,
+      "ks_statistic": 0.0,
+      "ks_pvalue": 1.0,
+      "ks_drift_detected": false,
       "ref_mean": -0.49,
       "curr_mean": -0.49
     },
@@ -352,8 +352,8 @@
     "dist_coast_km": {
       "psi": 0.0,
       "psi_status": "NO_DRIFT",
-      "ks_statistic": 0.0294,
-      "ks_pvalue": 0.886689052377224,
+      "ks_statistic": 0.0,
+      "ks_pvalue": 1.0,
       "ks_drift_detected": false,
       "ref_mean": 78.0129,
       "curr_mean": 78.0129
