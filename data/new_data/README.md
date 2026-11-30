@@ -10,9 +10,6 @@ file as the "latest batch" that `monitor.py` checks for drift.
 Pushing a change to this folder on `main` triggers the retraining workflow
 (`.github/workflows/train.yml`).
 
-## Demo batch
+## Baseline & Demo Progression
 
-`batch_2026_demo.csv` is a **replayed batch for the live demo**. It contains the real rows from
-the base dataset for pentads 44-55 of 2026 (about Aug-Sep 2026). No values were invented. Because
-these rows already exist in the base dataset, merging them adds no new rows; they are used as the
-operational stream for drift monitoring.
+- `batch_2025_12_baseline.csv`: Real rows from Dec 2025 (pentads 68–73, end of 2025 study period). Serves as the pre-demo baseline (`0 High` alerts) so pushing the 2026 dry-season batch (`demo/batch_2026_z_flashdrought_demo.csv`) moves chronologically forward from **Dec 2025 -> Apr 2026**.

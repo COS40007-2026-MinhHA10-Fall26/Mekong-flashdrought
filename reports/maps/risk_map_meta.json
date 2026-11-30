@@ -1,12 +1,12 @@
 {
-  "generated_utc": "2026-11-30T10:49:47.695158+00:00",
+  "generated_utc": "2026-11-30T16:51:26.246457+00:00",
   "threshold": 0.038316582914572864,
   "calibrator_type": "isotonic",
-  "rows": 19244,
-  "latest_year": 2026,
-  "latest_pentad": 55,
-  "latest_start_date": "2026-09-28",
-  "latest_end_date": "2026-10-01",
-  "batch_peak_year": 2026,
-  "batch_peak_pentad": 54
+  "rows": 17374,
+  "latest_year": 2025,
+  "latest_pentad": 73,
+  "latest_start_date": "2025-12-27",
+  "latest_end_date": "2025-12-31",
+  "batch_peak_year": 2025,
+  "batch_peak_pentad": 72
 }

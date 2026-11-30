@@ -70,6 +70,18 @@ def generate_map_predictions(
 
     df = pd.read_parquet(data_path)
     df_sub = df[df["year"] >= min_year].sort_values(["year", "pentad", "point_id"]).reset_index(drop=True)
+
+    lb = None
+    if latest_path.exists():
+        lb_tmp = pd.read_parquet(latest_path)
+        if not lb_tmp.empty and {"year", "pentad"}.issubset(lb_tmp.columns):
+            lb = lb_tmp
+            end_row = lb.sort_values(["year", "pentad"]).iloc[-1]
+            max_y, max_p = int(end_row["year"]), int(end_row["pentad"])
+            df_sub = df_sub[
+                (df_sub["year"] < max_y) | ((df_sub["year"] == max_y) & (df_sub["pentad"] <= max_p))
+            ].reset_index(drop=True)
+
     if df_sub.empty:
         raise ValueError(f"No records found with year >= {min_year} in {data_path}")
 
@@ -88,20 +100,18 @@ def generate_map_predictions(
     batch_peak_year = int(latest_row["year"])
     batch_peak_pentad = int(latest_row["pentad"])
 
-    if latest_path.exists():
-        lb = pd.read_parquet(latest_path)
-        if not lb.empty and {"year", "pentad"}.issubset(lb.columns):
-            lb_keys = lb[["year", "pentad"]].drop_duplicates()
-            lb_preds = exported.merge(lb_keys, on=["year", "pentad"], how="inner")
-            if not lb_preds.empty:
-                by_pentad = (
-                    lb_preds.groupby(["year", "pentad"], as_index=False)["prob_flash_drought"]
-                    .agg(["max", "mean"])
-                    .sort_values(["max", "mean", "year", "pentad"], ascending=[False, False, False, False])
-                )
-                top = by_pentad.iloc[0]
-                batch_peak_year = int(top["year"])
-                batch_peak_pentad = int(top["pentad"])
+    if lb is not None:
+        lb_keys = lb[["year", "pentad"]].drop_duplicates()
+        lb_preds = exported.merge(lb_keys, on=["year", "pentad"], how="inner")
+        if not lb_preds.empty:
+            by_pentad = (
+                lb_preds.groupby(["year", "pentad"], as_index=False)["prob_flash_drought"]
+                .agg(["max", "mean"])
+                .sort_values(["max", "mean", "year", "pentad"], ascending=[False, False, False, False])
+            )
+            top = by_pentad.iloc[0]
+            batch_peak_year = int(top["year"])
+            batch_peak_pentad = int(top["pentad"])
 
     meta = {
         "generated_utc": datetime.now(UTC).isoformat(),

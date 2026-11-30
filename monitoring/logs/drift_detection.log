@@ -4,3 +4,4 @@
 [2026-11-14T03:44:26.052419+00:00] STREAM: Operational Batch (latest_batch.parquet) | STATUS: SIGNIFICANT_DRIFT | RETRAIN: True | MAX_PSI: 12.3671 (month)
 [2026-11-22T15:23:31.759761+00:00] STREAM: Operational Batch (latest_batch.parquet) | STATUS: SIGNIFICANT_DRIFT | RETRAIN: True | MAX_PSI: 12.3671 (month)
 [2026-11-22T16:19:04.287480+00:00] STREAM: Operational Batch (latest_batch.parquet) | STATUS: SIGNIFICANT_DRIFT | RETRAIN: True | MAX_PSI: 11.6341 (oni_lag1)
+[2026-11-30T16:51:15.149332+00:00] STREAM: Operational Batch (latest_batch.parquet) | STATUS: SIGNIFICANT_DRIFT | RETRAIN: True | MAX_PSI: 14.1492 (oni_lag1)
