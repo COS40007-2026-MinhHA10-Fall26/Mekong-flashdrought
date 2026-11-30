@@ -41,3 +41,19 @@ stages:
           cache: false
     plots:
       - model_results.png
+  predict_map:
+    cmd: python scripts/predict_risk_map.py --build-map --focus latest
+    deps:
+      - scripts/predict_risk_map.py
+      - src/flashdrought/gis/risk_map.py
+      - src/flashdrought/gis/regions.py
+      - artifacts/models/lightgbm_model.joblib
+      - data/processed/training_dataset.parquet
+      - data/processed/latest_batch.parquet
+    outs:
+      - reports/maps/risk_map_predictions.csv:
+          cache: false
+      - reports/maps/risk_map_meta.json:
+          cache: false
+      - reports/maps/region_risk_map.html:
+          cache: false

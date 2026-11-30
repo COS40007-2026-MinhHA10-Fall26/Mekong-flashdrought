@@ -44,3 +44,5 @@ model.h5
 run_*.zip
 run_*/
 archive_*/
+demo/latest_live_map.html
+demo/latest_meta.json

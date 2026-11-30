@@ -8,7 +8,7 @@ on:
   pull_request:
     branches: [main]
   schedule:
-    # Daily for the demo week; change to monthly (e.g. "0 1 1 * *") / November afterwards.
+    # Daily for the demo week; change to monthly (e.g. "0 1 1 * *") afterwards.
     - cron: "0 1 * * *"
   workflow_dispatch:
     inputs:
@@ -27,13 +27,16 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write
+  pages: write
+  id-token: write
 
 jobs:
   retrain:
     runs-on: ubuntu-latest
     env:
       PYTHONUTF8: "1"
+      PYTHONPATH: "src"
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -73,12 +76,12 @@ jobs:
           ls -lh data/processed/
 
       - name: Ingest & validate new data
+        id: preprocess
         run: dvc repro --force -s preprocess
 
       - name: Monitor data drift
         id: monitor
         env:
-          # monitor.py reads this as the default for --psi-threshold; empty on non-manual runs
           PSI_THRESHOLD: ${{ github.event.inputs.psi_threshold || '0.25' }}
         run: dvc repro --force -s monitor
 
@@ -94,12 +97,16 @@ jobs:
         if: steps.train.outcome == 'skipped'
         run: echo "No significant drift detected and no forced/scheduled retrain - keeping the current model."
 
+      - name: Predict latest & rebuild interactive HTML risk map
+        id: predict_map
+        if: >-
+          steps.monitor.outcome == 'success' &&
+          (steps.train.outcome == 'success' || steps.train.outcome == 'skipped')
+        run: dvc repro --force -s predict_map
+
       # Skipped: tests/test_data_quality.py needs data/interim/*.parquet, which is not tracked
-      # in Git or DVC (it is rebuilt from raw ERA5 downloads). The other test files need only
-      # src/ and, for test_leakage.py, the processed dataset pulled above.
+      # in Git or DVC (it is rebuilt from raw ERA5 downloads).
       - name: Run tests
-        env:
-          PYTHONPATH: src
         run: python -m pytest -q --ignore=tests/test_data_quality.py
 
       - name: Write run summary
@@ -111,6 +118,26 @@ jobs:
             echo "commit: ${{ github.sha }}"
             echo "retrained: ${{ steps.train.outcome == 'success' && 'yes' || 'no' }}"
           } > artifacts/metadata/last_run.txt
+
+      - name: Stage live map bundle
+        if: >-
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+          steps.predict_map.outcome == 'success'
+        run: |
+          mkdir -p /tmp/live_map
+          cp reports/maps/region_risk_map.html /tmp/live_map/index.html
+          cp reports/maps/region_risk_map.html /tmp/live_map/region_risk_map.html
+          cp reports/maps/risk_map_meta.json /tmp/live_map/risk_map_meta.json
+          cp reports/drift_report.json /tmp/live_map/drift_report.json
+
+      - name: Upload live risk map artifact
+        if: always() && steps.predict_map.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: risk-map-html
+          path: |
+            reports/maps/region_risk_map.html
+            reports/maps/risk_map_meta.json
 
       - name: Upload model artifacts
         if: always()
@@ -130,3 +157,48 @@ jobs:
           path: |
             reports/
             monitoring/
+
+      - name: Prepare GitHub Pages bundle
+        if: >-
+          github.event.repository.private == false &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+          steps.predict_map.outcome == 'success'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: /tmp/live_map
+
+      - name: Publish live HTML map to live-map branch
+        if: >-
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+          steps.predict_map.outcome == 'success'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan live-map
+          git rm -rf --quiet .
+          cp /tmp/live_map/* .
+          git add index.html region_risk_map.html risk_map_meta.json drift_report.json
+          git commit -m "chore(map): publish latest HTML heatmap for ${GITHUB_SHA::7} [skip ci]"
+          git push -f origin HEAD:live-map
+
+  deploy-pages:
+    needs: retrain
+    if: >-
+      github.event.repository.private == false &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      needs.retrain.result == 'success'
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

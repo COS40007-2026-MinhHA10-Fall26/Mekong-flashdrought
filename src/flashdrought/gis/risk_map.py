@@ -28,7 +28,7 @@ from flashdrought.gis.regions import (
 
 MAPS_DIR = get_project_root() / "reports" / "maps"
 
-TIER_COLORS = {"LOW": "#27ae60", "MEDIUM": "#f39c12", "HIGH": "#e74c3c", "NO_DATA": "#b0b7bf"}
+TIER_COLORS = {"LOW": "#4d8b6f", "MEDIUM": "#d97706", "HIGH": "#c0392b", "NO_DATA": "#b0b7bf"}
 
 
 def _layer_payload(
@@ -52,10 +52,40 @@ def _layer_payload(
     return {"label": spec.label, "geojson": json.loads(regions.to_json(drop_id=True)), "mean": vals, "max": maxv}
 
 
+def _resolve_focus_index(
+    preds: pd.DataFrame, times: pd.DataFrame, focus: str, meta_path: Path | None = None
+) -> tuple[int, int]:
+    """Return (t0_initial, t_2020_peak) indices inside ``times``."""
+    delta = preds.groupby(["year", "pentad"]).prob_flash_drought.mean().reset_index()
+    d2020 = delta[delta.year == 2020]
+    peak2020_row = d2020.loc[d2020.prob_flash_drought.idxmax()] if len(d2020) else delta.iloc[-1]
+    t_peak2020 = int(times.index[(times.year == peak2020_row.year) & (times.pentad == peak2020_row.pentad)][0])
+
+    if focus == "2020_peak":
+        return t_peak2020, t_peak2020
+
+    if meta_path is not None and meta_path.exists():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            by = meta.get("batch_peak_year")
+            bp = meta.get("batch_peak_pentad")
+            hit = times.index[(times.year == by) & (times.pentad == bp)]
+            if len(hit):
+                return int(hit[0]), t_peak2020
+        except (OSError, ValueError, TypeError):
+            pass
+
+    return int(len(times) - 1), t_peak2020
+
+
 def generate_region_risk_map(
-    predictions_csv: Path, output_html: Path, boundaries_dir: Path = BOUNDARIES_DIR
+    predictions_csv: Path,
+    output_html: Path,
+    boundaries_dir: Path = BOUNDARIES_DIR,
+    focus: str = "latest",
 ) -> Path:
     """Write the province/district risk map HTML and return its path."""
+    predictions_csv = Path(predictions_csv)
     preds = pd.read_csv(predictions_csv)
     times = (preds[["year", "pentad", "start_date", "end_date"]].drop_duplicates(["year", "pentad"])
              .sort_values(["year", "pentad"]).reset_index(drop=True))
@@ -63,17 +93,20 @@ def generate_region_risk_map(
     bins = risk_bins()
     layers = {k: _layer_payload(preds, Path(boundaries_dir), k, times, bins) for k in LEVELS}
 
-    # open on the pentad with the highest Delta-wide risk in the 2020 drought (fallback: latest)
-    delta = preds.groupby(["year", "pentad"]).prob_flash_drought.mean().reset_index()
-    d2020 = delta[delta.year == 2020]
-    start = d2020.loc[d2020.prob_flash_drought.idxmax()] if len(d2020) else delta.iloc[-1]
-    t0 = int(times.index[(times.year == start.year) & (times.pentad == start.pentad)][0])
+    meta_path = predictions_csv.parent / "risk_map_meta.json"
+    t0, t_peak2020 = _resolve_focus_index(preds, times, focus, meta_path)
 
     points = preds.drop_duplicates("point_id")[["point_id", "lat", "lon"]].round(3).to_dict("records")
     payload = {
         "times": times[["year", "pentad", "start_date", "end_date"]].astype(str).values.tolist(),
-        "layers": layers, "points": points, "t0": t0, "colors": TIER_COLORS,
+        "layers": layers,
+        "points": points,
+        "t0": t0,
+        "tLatest": int(len(times) - 1),
+        "tPeak2020": t_peak2020,
+        "colors": TIER_COLORS,
         "bins": [b * 10000 for b in bins],
+        "stroke": {"default": "#fafafa", "low": "#1f2933"},
     }
     html = TEMPLATE.replace("__DATA__", json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
     html = html.replace("__HIGH__", f"{bins[1] * 100:.3g}").replace("__MED__", f"{bins[0] * 100:.3g}")
@@ -89,62 +122,302 @@ TEMPLATE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>Mekong Delta Flash-Drought Risk by Province and District</title>
+<meta name="description" content="Interactive Mekong Delta flash-drought 7-day onset forecast map across provinces and districts."/>
+<title>Mekong Delta Flash-Drought Risk Map</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
-  html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1e293b}
-  #map{position:absolute;inset:0;background:#e5e9ec}
-  .panel{position:absolute;z-index:1000;background:rgba(255,255,255,.96);border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.15);padding:12px 14px;font-size:13px}
-  #ctrl{top:12px;left:56px;width:340px;max-width:calc(100vw - 90px)}
-  #ctrl h2{margin:0 0 4px;font-size:15px}
-  #ctrl .sub{margin:0 0 10px;color:#64748b;font-size:12px;line-height:1.4}
-  #ctrl label.lvl{display:block;margin:2px 0;cursor:pointer}
-  .row{display:flex;align-items:center;gap:6px;margin-top:8px}
-  .row input[type=range]{flex:1}
-  button{border:1px solid #cbd5e1;background:#fff;border-radius:5px;padding:2px 8px;cursor:pointer;font-size:13px}
-  #date{font-weight:600;margin-top:6px}
-  #summary{color:#475569;font-size:12px;margin-top:2px}
-  #legend{bottom:22px;right:12px;width:230px}
-  #legend .sw{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:6px;vertical-align:-2px}
-  #legend div{margin:3px 0}
-  #legend .note{color:#64748b;font-size:11px;margin-top:8px;line-height:1.35}
-  .leaflet-tooltip.rt{font-size:12px;line-height:1.4}
-  .rt b{font-size:13px}
-  @media (max-width:600px){#legend{display:none}}
+  /* Hallmark · built: custom · genre: modern-minimal · scope: app · theme: mekong-editorial · pre-emit critique: P5 H5 E5 S5 R5 V4 · cut excessive panel clutter and unified tokens */
+  :root {
+    --bg-canvas: #e6eef3;
+    --bg-surface: #fafafa;
+    --bg-surface-soft: #f0f5f8;
+    --bg-brand: #1e3a4c;
+    --brand-primary: #2f5d7c;
+    --accent-focus: #c9792b;
+    --ink-primary: #1f2933;
+    --ink-muted: #52606d;
+    --ink-inverse: #fafafa;
+    --border-rule: #d6e3ea;
+    --border-strong: #9fb3c8;
+    --panel-shadow: rgba(30, 58, 76, 0.14);
+    --tier-high: #c0392b;
+    --tier-med: #d97706;
+    --tier-low: #4d8b6f;
+    --tier-nodata: #b0b7bf;
+    --font-display: Georgia, "Times New Roman", serif;
+    --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --radius-sm: 4px;
+    --radius-md: 8px;
+  }
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow-x: clip;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--ink-primary);
+    background: var(--bg-canvas);
+  }
+  #map {
+    position: absolute;
+    inset: 0;
+    background: var(--bg-canvas);
+  }
+  .panel {
+    position: absolute;
+    z-index: 1000;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-rule);
+    border-radius: var(--radius-md);
+    box-shadow: 0 4px 16px var(--panel-shadow);
+    padding: var(--space-4);
+    box-sizing: border-box;
+  }
+  #ctrl {
+    top: var(--space-4);
+    left: 56px;
+    width: 360px;
+    max-width: calc(100% - 72px);
+  }
+  .brand-tag {
+    display: inline-block;
+    padding: var(--space-1) var(--space-2);
+    margin-bottom: var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--bg-brand);
+    color: var(--ink-inverse);
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  #ctrl h2 {
+    margin: 0 0 var(--space-1) 0;
+    font-family: var(--font-display);
+    font-size: 17px;
+    line-height: 1.25;
+    color: var(--ink-primary);
+    text-wrap: balance;
+    overflow-wrap: break-word;
+    min-width: 0;
+  }
+  #ctrl .sub {
+    margin: 0 0 var(--space-3) 0;
+    color: var(--ink-muted);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  #levels {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin-bottom: var(--space-3);
+  }
+  #ctrl label.lvl {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    font-size: 12.5px;
+    background: var(--bg-surface-soft);
+    border: 1px solid var(--border-rule);
+  }
+  #ctrl label.lvl:hover {
+    border-color: var(--brand-primary);
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+  }
+  .jump-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+    margin-bottom: var(--space-2);
+  }
+  .row input[type=range] {
+    flex: 1;
+    accent-color: var(--brand-primary);
+    cursor: pointer;
+  }
+  button {
+    border: 1px solid var(--border-strong);
+    background: var(--bg-surface);
+    color: var(--ink-primary);
+    border-radius: var(--radius-sm);
+    padding: var(--space-1) var(--space-2);
+    cursor: pointer;
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: 600;
+    transition: background-color 120ms ease-out, border-color 120ms ease-out;
+  }
+  button:hover {
+    background: var(--bg-surface-soft);
+    border-color: var(--brand-primary);
+  }
+  button:active {
+    transform: translateY(1px);
+  }
+  button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  button.pill-primary {
+    background: var(--brand-primary);
+    color: var(--ink-inverse);
+    border-color: var(--brand-primary);
+  }
+  button.pill-primary:hover {
+    background: var(--bg-brand);
+    border-color: var(--bg-brand);
+  }
+  button:focus-visible, input:focus-visible, label:focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: 2px;
+  }
+  #date {
+    font-weight: 700;
+    margin-top: var(--space-2);
+    font-size: 13px;
+    color: var(--ink-primary);
+    font-variant-numeric: tabular-nums;
+  }
+  #summary {
+    color: var(--ink-muted);
+    font-size: 12px;
+    margin-top: var(--space-1);
+    font-variant-numeric: tabular-nums;
+  }
+  .tier-bar {
+    display: flex;
+    height: 6px;
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    background: var(--border-rule);
+    margin-top: var(--space-2);
+    gap: 1px;
+  }
+  .tier-seg-high { background: var(--tier-high); }
+  .tier-seg-med { background: var(--tier-med); }
+  .tier-seg-low { background: var(--tier-low); }
+  .pts-toggle {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: 12px;
+    color: var(--ink-muted);
+    cursor: pointer;
+  }
+  #legend {
+    bottom: var(--space-5);
+    right: var(--space-4);
+    width: 260px;
+  }
+  #legend .legend-title {
+    font-weight: 700;
+    margin-bottom: var(--space-2);
+    color: var(--ink-primary);
+  }
+  #legend .sw {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border-radius: var(--radius-sm);
+    margin-right: var(--space-2);
+    vertical-align: -2px;
+  }
+  .sw-high { background: var(--tier-high); }
+  .sw-med { background: var(--tier-med); }
+  .sw-low { background: var(--tier-low); }
+  .sw-nodata { background: var(--tier-nodata); }
+  .sw-lowcov {
+    border: 2px dashed var(--ink-primary);
+    background: var(--bg-surface);
+  }
+  #legend .leg-item {
+    margin: var(--space-1) 0;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  #legend .note {
+    color: var(--ink-muted);
+    font-size: 11px;
+    margin-top: var(--space-2);
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--border-rule);
+    line-height: 1.4;
+  }
+  .leaflet-tooltip.rt {
+    font-family: var(--font-sans);
+    font-size: 12px;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+  }
+  .rt b {
+    font-size: 13px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    button { transition: none; }
+  }
+  @media (max-width: 640px) {
+    #legend { display: none; }
+    #ctrl { width: calc(100% - 68px); }
+  }
 </style>
 </head>
 <body>
 <div id="map"></div>
 <div class="panel" id="ctrl">
+  <span class="brand-tag">LightGBM Warning Threshold: __HIGH__%</span>
   <h2>Flash-drought onset risk (next 7 days)</h2>
-  <p class="sub">Calibrated model probabilities from 34 ERA5-Land grid points, averaged over each region by area.</p>
+  <p class="sub">Calibrated probabilities from 34 ERA5-Land points, area-averaged per region.</p>
   <div id="levels"></div>
-  <div class="row"><button id="prev" title="Previous pentad">&#9664;</button><input id="slider" type="range" min="0" step="1"/><button id="next" title="Next pentad">&#9654;</button><button id="play">Play</button></div>
+  <div class="jump-row">
+    <button id="jump-latest" type="button" class="pill-primary">Latest batch</button>
+    <button id="jump-2020" type="button">2020 peak</button>
+  </div>
+  <div class="row">
+    <button id="prev" type="button" title="Previous pentad">&#9664;</button>
+    <input id="slider" type="range" min="0" step="1" aria-label="Forecast pentad slider"/>
+    <button id="next" type="button" title="Next pentad">&#9654;</button>
+    <button id="play" type="button">Play</button>
+  </div>
   <div id="date"></div>
   <div id="summary"></div>
-  <div class="row"><label><input type="checkbox" id="showpts"/> Show grid points</label></div>
+  <div class="tier-bar" id="tier-bar" aria-hidden="true"></div>
+  <div class="row"><label class="pts-toggle"><input type="checkbox" id="showpts"/> Show 34 ERA5-Land grid points</label></div>
 </div>
 <div class="panel" id="legend">
-  <div><b>Risk tier</b> (region average)</div>
-  <div><span class="sw" style="background:#e74c3c"></span>High: __HIGH__% or more (model alert threshold)</div>
-  <div><span class="sw" style="background:#f39c12"></span>Medium: __MED__% to __HIGH__%</div>
-  <div><span class="sw" style="background:#27ae60"></span>Low: under __MED__%</div>
-  <div><span class="sw" style="background:#b0b7bf"></span>No data</div>
-  <div><span class="sw" style="border:2px dashed #334155;background:#fff;width:10px;height:10px"></span>Low coverage: no grid point within __LOWKM__ km</div>
-  <div class="note">Boundaries: OCHA / Government of Viet Nam via geoBoundaries (CC BY 3.0 IGO); unit names from the official list (dvhcvn, March 2025). Provinces merged and the district level was abolished on 1 July 2025; district and pre-2025 province borders are shown because they match the 2000–2025 study period. Regions more than __NODATAKM__ km from any grid point are not estimated.</div>
+  <div class="legend-title">Risk tier (region average)</div>
+  <div class="leg-item"><span class="sw sw-high"></span>High: __HIGH__% or more (Warning tier)</div>
+  <div class="leg-item"><span class="sw sw-med"></span>Medium: __MED__% to __HIGH__%</div>
+  <div class="leg-item"><span class="sw sw-low"></span>Low: under __MED__%</div>
+  <div class="leg-item"><span class="sw sw-nodata"></span>No data</div>
+  <div class="leg-item"><span class="sw sw-lowcov"></span>Low coverage: no point within __LOWKM__ km</div>
+  <div class="note">Boundaries: OCHA and Government of Viet Nam via geoBoundaries (CC BY 3.0 IGO), names from dvhcvn (March 2025). Provinces merged and districts dissolved on 1 July 2025; prior units remain selectable for the 2000 to 2026 record. Regions over __NODATAKM__ km from any grid point show No data.</div>
 </div>
 <script>
 const D = __DATA__;
-const map = L.map('map', {zoomSnap: 0.25}).setView([9.9, 105.8], 8);
-// Esri basemaps: no API key and no referrer needed, so they also work when the file is opened locally
+const map = L.map('map', {zoomSnap: 0.25}).setView([9.9, 105.6], 8);
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
-const esriAttr = 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors';
+const esriAttr = 'Tiles: Esri, HERE, Garmin, OpenStreetMap contributors';
 const lightGray = L.tileLayer(ESRI + 'Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
   {attribution: esriAttr, maxZoom: 16}).addTo(map);
 const street = L.tileLayer(ESRI + 'World_Street_Map/MapServer/tile/{z}/{y}/{x}', {attribution: esriAttr, maxZoom: 19});
 const satellite = L.tileLayer(ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', {attribution: esriAttr, maxZoom: 19});
-// place-name labels drawn above the coloured regions
 map.createPane('labels');
 map.getPane('labels').style.zIndex = 650;
 map.getPane('labels').style.pointerEvents = 'none';
@@ -167,8 +440,8 @@ levelsEl.addEventListener('change', e => { level = e.target.value; draw(); });
 function style(f) {
   const p = f.properties, v = D.layers[level].mean[p.rid][t];
   const low = p.coverage === 'low';
-  return {fillColor: D.colors[tierOf(v)], fillOpacity: low ? 0.45 : 0.75,
-          color: low ? '#334155' : '#ffffff', weight: low ? 1.5 : 1, dashArray: low ? '4 3' : null};
+  return {fillColor: D.colors[tierOf(v)], fillOpacity: low ? 0.5 : 0.78,
+          color: low ? D.stroke.low : D.stroke.default, weight: low ? 1.5 : 1, dashArray: low ? '4 3' : null};
 }
 function tip(f) {
   const p = f.properties, Ld = D.layers[level], v = Ld.mean[p.rid][t], mx = Ld.max[p.rid][t];
@@ -176,8 +449,8 @@ function tip(f) {
                : level === 'province_2025' ? `Merged from: ${p.former_provinces}`
                : `Since July 2025: part of ${p.province_2025}`;
   return `<div class="rt"><b>${p.name}</b><br>${parent}<br>`
-       + `Risk: <b>${tierOf(v).replace('_', ' ')}</b> — average ${pct(v)}, highest point ${pct(mx)}<br>`
-       + `Grid points inside: ${p.n_points_inside}; nearest: ${p.nearest_point_km} km (coverage: ${p.coverage})</div>`;
+       + `Risk: <b>${tierOf(v).replace('_', ' ')}</b> (average ${pct(v)}, highest point ${pct(mx)})<br>`
+       + `Grid points inside: ${p.n_points_inside}; nearest: ${p.nearest_point_km} km (${p.coverage})</div>`;
 }
 function draw() {
   if (layer) map.removeLayer(layer);
@@ -189,25 +462,36 @@ function draw() {
 function update() {
   layer.setStyle(style);
   const [y, p, s, e] = D.times[t];
-  document.getElementById('date').textContent = `Pentad ${p}, ${y}  (${s} to ${e})`;
+  document.getElementById('date').textContent = `Pentad ${p}, ${y} (${s} to ${e})`;
   const vals = Object.values(D.layers[level].mean).map(a => a[t]);
   const n = k => vals.filter(v => tierOf(v) === k).length;
+  const hi = n('HIGH'), med = n('MEDIUM'), lo = n('LOW'), tot = vals.length || 1;
   document.getElementById('summary').textContent =
-    `${n('HIGH')} high, ${n('MEDIUM')} medium, ${n('LOW')} low of ${vals.length} regions`;
+    `${hi} high, ${med} medium, ${lo} low of ${vals.length} regions`;
+  document.getElementById('tier-bar').innerHTML =
+    `<div class="tier-seg-high" style="width:${(hi / tot * 100).toFixed(1)}%"></div>`
+    + `<div class="tier-seg-med" style="width:${(med / tot * 100).toFixed(1)}%"></div>`
+    + `<div class="tier-seg-low" style="width:${(lo / tot * 100).toFixed(1)}%"></div>`;
   slider.value = t;
+  document.getElementById('prev').disabled = t <= 0;
+  document.getElementById('next').disabled = t >= D.times.length - 1;
+  document.getElementById('jump-latest').classList.toggle('pill-primary', t === D.t0);
+  document.getElementById('jump-2020').classList.toggle('pill-primary', t === D.tPeak2020);
 }
 const slider = document.getElementById('slider');
 slider.max = D.times.length - 1;
 slider.addEventListener('input', e => { t = +e.target.value; update(); });
 document.getElementById('prev').onclick = () => { t = Math.max(0, t - 1); update(); };
 document.getElementById('next').onclick = () => { t = Math.min(D.times.length - 1, t + 1); update(); };
+document.getElementById('jump-latest').onclick = () => { t = D.t0; update(); };
+document.getElementById('jump-2020').onclick = () => { t = D.tPeak2020; update(); };
 document.getElementById('play').onclick = e => {
   if (timer) { clearInterval(timer); timer = null; e.target.textContent = 'Play'; return; }
   e.target.textContent = 'Pause';
   timer = setInterval(() => { t = (t + 1) % D.times.length; update(); }, 400);
 };
 const ptsLayer = L.layerGroup(D.points.map(q => L.circleMarker([q.lat, q.lon],
-  {radius: 3.5, color: '#0f172a', weight: 1, fillColor: '#fff', fillOpacity: 1}).bindTooltip(q.point_id)));
+  {radius: 3.5, color: '#1f2933', weight: 1, fillColor: '#fafafa', fillOpacity: 1}).bindTooltip(q.point_id)));
 let ptsOn = false;
 document.getElementById('showpts').onchange = e => {
   ptsOn = e.target.checked; ptsOn ? ptsLayer.addTo(map) : map.removeLayer(ptsLayer);
@@ -225,8 +509,9 @@ def main() -> None:
     ap.add_argument("--predictions", type=Path, default=MAPS_DIR / "risk_map_predictions.csv")
     ap.add_argument("--boundaries", type=Path, default=BOUNDARIES_DIR)
     ap.add_argument("--out", type=Path, default=MAPS_DIR)
+    ap.add_argument("--focus", choices=["latest", "2020_peak"], default="latest")
     a = ap.parse_args()
-    html = generate_region_risk_map(a.predictions, a.out / "region_risk_map.html", a.boundaries)
+    html = generate_region_risk_map(a.predictions, a.out / "region_risk_map.html", a.boundaries, focus=a.focus)
     csvs = aggregate_all_levels(a.predictions, a.out, a.boundaries)
     print(f"Map: {html}")
     for k, p in csvs.items():

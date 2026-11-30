@@ -18,6 +18,7 @@ and are flagged as such.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import geopandas as gpd
@@ -31,12 +32,21 @@ from flashdrought.gis.boundaries import BOUNDARIES_DIR, LEVELS, UTM_CRS, load_re
 
 LOW_COVERAGE_KM = 25.0  # no grid point within this distance of the region centre
 NO_DATA_KM = 50.0  # too far from any grid point to show a value (e.g. Phu Quoc island)
-DEFAULT_THRESHOLD = 0.0199  # LightGBM CSI-optimal threshold (fallback, as in cli.py)
+DEFAULT_THRESHOLD = 0.0383  # Pipeline B LightGBM CSI-optimal threshold
+EVAL_METRICS_JSON = get_project_root() / "artifacts" / "metrics" / "evaluation_metrics.json"
 METRICS_CSV = get_project_root() / "reports" / "model_evaluation_metrics.csv"
 
 
-def operating_threshold(metrics_csv: Path = METRICS_CSV) -> float:
-    """Return the model's alert threshold tau (LightGBM row of the evaluation metrics, as in cli.py)."""
+def operating_threshold(metrics_csv: Path = METRICS_CSV, metrics_json: Path = EVAL_METRICS_JSON) -> float:
+    """Return the model's alert threshold tau from Pipeline B JSON metrics, with CSV/default fallback."""
+    if metrics_json.exists():
+        try:
+            payload = json.loads(metrics_json.read_text(encoding="utf-8"))
+            tau = payload.get("test_evaluation", {}).get("operational_threshold")
+            if tau is not None:
+                return float(tau)
+        except (OSError, ValueError, TypeError):
+            pass
     try:
         m = pd.read_csv(metrics_csv)
         row = m[m["Model"].str.contains("LightGBM")]
