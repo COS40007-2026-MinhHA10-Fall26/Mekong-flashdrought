@@ -8,7 +8,8 @@ import pytest
 from shapely.geometry import box
 
 from flashdrought.gis.boundaries import LEVELS, load_regions
-from flashdrought.gis.regions import aggregate_predictions, build_point_weights, risk_bins, risk_category
+from flashdrought.gis.regions import aggregate_predictions, build_point_weights, map_risk_bins, risk_bins, risk_category
+from flashdrought.gis.risk_map import generate_region_risk_map
 
 
 def _two_regions():
@@ -63,3 +64,37 @@ def test_boundary_files(level, n):
     assert len(g) == n
     assert g[LEVELS[level].id_col].is_unique
     assert g.geometry.is_valid.all()
+
+
+def test_map_risk_bins_catches_advisory_plateau():
+    """Map bins cap MEDIUM at 1.0% Advisory so Isotonic 1.85% outputs are not washed out to LOW."""
+    bins = map_risk_bins(0.0383)
+    assert bins == pytest.approx((0.01, 0.0383))
+    assert list(risk_category([0.009, 0.0185, 0.0383], bins)) == ["LOW", "MEDIUM", "HIGH"]
+
+
+def test_peak_score_mode_and_html_controls(tmp_path):
+    """Peak aggregation flags localized hotspots and HTML embeds Peak/Average and year jumps."""
+    pts = pd.DataFrame({"point_id": ["a", "b"], "lat": [10.25, 10.25], "lon": [105.25, 105.75]})
+    one = gpd.GeoDataFrame({"rid": ["all"]}, geometry=[box(105.0, 10.0, 106.0, 10.5)], crs=4326)
+    w = build_point_weights(pts, one, "rid")
+    preds = pd.DataFrame({
+        "point_id": ["a", "b"], "year": 2023, "pentad": 21,
+        "start_date": "2023-04-11", "end_date": "2023-04-15",
+        "prob_flash_drought": [0.001, 0.050],
+    })
+    out_peak = aggregate_predictions(preds, w, map_risk_bins(0.0383), score_col="prob_max")
+    assert out_peak.risk_category.iloc[0] == "HIGH"
+    assert out_peak.risk_category_peak.iloc[0] == "HIGH"
+
+    csv_path = tmp_path / "preds.csv"
+    df_real = pd.DataFrame([
+        {"point_id": "pt_9.9_106.6", "lat": 9.9, "lon": 106.6, "year": 2024, "pentad": 18,
+         "start_date": "2024-03-27", "end_date": "2024-03-31", "prob_flash_drought": 0.06},
+        {"point_id": "pt_9.9_106.6", "lat": 9.9, "lon": 106.6, "year": 2025, "pentad": 72,
+         "start_date": "2025-12-22", "end_date": "2025-12-26", "prob_flash_drought": 0.001},
+    ])
+    df_real.to_csv(csv_path, index=False)
+    html_out = generate_region_risk_map(csv_path, tmp_path / "map.html")
+    html = html_out.read_text(encoding="utf-8")
+    assert "Region peak" in html and "Region average" in html and "2024" in html

@@ -33,6 +33,7 @@ from flashdrought.gis.boundaries import BOUNDARIES_DIR, LEVELS, UTM_CRS, load_re
 LOW_COVERAGE_KM = 25.0  # no grid point within this distance of the region centre
 NO_DATA_KM = 50.0  # too far from any grid point to show a value (e.g. Phu Quoc island)
 DEFAULT_THRESHOLD = 0.0383  # Pipeline B LightGBM CSI-optimal threshold
+ADVISORY_THRESHOLD = 0.01  # Pipeline B Advisory (Early Warning) cut-off from alert_tier_metrics.csv
 EVAL_METRICS_JSON = get_project_root() / "artifacts" / "metrics" / "evaluation_metrics.json"
 METRICS_CSV = get_project_root() / "reports" / "model_evaluation_metrics.csv"
 
@@ -61,6 +62,12 @@ def risk_bins(threshold: float | None = None) -> tuple[float, float]:
     """MEDIUM / HIGH cut-offs, matching handoff/predictions.py: HIGH >= tau, MEDIUM >= tau / 2."""
     tau = operating_threshold() if threshold is None else threshold
     return (tau / 2, tau)
+
+
+def map_risk_bins(threshold: float | None = None, advisory: float = ADVISORY_THRESHOLD) -> tuple[float, float]:
+    """MEDIUM (Advisory) / HIGH (Warning) cut-offs for interactive GIS risk maps."""
+    tau = operating_threshold() if threshold is None else threshold
+    return (min(tau / 2, advisory), tau)
 
 
 def risk_category(prob: pd.Series | np.ndarray, bins: tuple[float, float] | None = None) -> np.ndarray:
@@ -126,7 +133,10 @@ def coverage_label(n_inside: int, nearest_km: float) -> str:
 
 
 def aggregate_predictions(
-    predictions: pd.DataFrame, weights: pd.DataFrame, bins: tuple[float, float] | None = None
+    predictions: pd.DataFrame,
+    weights: pd.DataFrame,
+    bins: tuple[float, float] | None = None,
+    score_col: str = "prob_mean",
 ) -> pd.DataFrame:
     """Region-level probabilities for every pentad.
 
@@ -135,10 +145,11 @@ def aggregate_predictions(
             end_date, prob_flash_drought (the risk_map_predictions.csv schema).
         weights: output of :func:`build_point_weights`.
         bins: MEDIUM / HIGH cut-offs; defaults to :func:`risk_bins`.
+        score_col: aggregated column ('prob_mean' or 'prob_max') used for ``risk_category``.
 
     Returns:
         One row per (region_id, year, pentad) with prob_mean (area-weighted),
-        prob_max (highest contributing point), risk_category and coverage.
+        prob_max (highest contributing point), risk_category, risk_category_peak, and coverage.
     """
     cols = ["point_id", "year", "pentad", "start_date", "end_date", "prob_flash_drought"]
     m = predictions[cols].merge(weights, on="point_id", how="inner")
@@ -151,7 +162,8 @@ def aggregate_predictions(
     out["coverage"] = [coverage_label(n, d) for n, d in zip(out.n_points_inside, out.nearest_point_km, strict=True)]
     nodata = out.coverage.eq("no data")
     out.loc[nodata, ["prob_mean", "prob_max"]] = np.nan
-    out["risk_category"] = risk_category(out.prob_mean, bins)
+    out["risk_category"] = risk_category(out[score_col], bins)
+    out["risk_category_peak"] = risk_category(out.prob_max, bins)
     return out.drop(columns="weight_sum").round({"prob_mean": 5, "prob_max": 5})
 
 
@@ -162,10 +174,11 @@ def aggregate_all_levels(
     preds = pd.read_csv(predictions_csv)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    bins = map_risk_bins()
     written = {}
     for key, spec in LEVELS.items():
         regions = load_regions(key, boundaries_dir)
-        agg = aggregate_predictions(preds, build_point_weights(preds, regions, spec.id_col))
+        agg = aggregate_predictions(preds, build_point_weights(preds, regions, spec.id_col), bins=bins, score_col="prob_max")
         names = regions.drop(columns="geometry").rename(columns={spec.id_col: "region_id"})
         agg = names.merge(agg, on="region_id", how="right")
         path = out_dir / f"region_risk_{key}.csv"

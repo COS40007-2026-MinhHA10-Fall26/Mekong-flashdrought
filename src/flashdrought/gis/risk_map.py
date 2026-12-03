@@ -23,7 +23,7 @@ from flashdrought.gis.regions import (
     aggregate_all_levels,
     aggregate_predictions,
     build_point_weights,
-    risk_bins,
+    map_risk_bins,
 )
 
 MAPS_DIR = get_project_root() / "reports" / "maps"
@@ -53,29 +53,49 @@ def _layer_payload(
 
 
 def _resolve_focus_index(
-    preds: pd.DataFrame, times: pd.DataFrame, focus: str, meta_path: Path | None = None
-) -> tuple[int, int]:
-    """Return (t0_initial, t_2020_peak) indices inside ``times``."""
-    delta = preds.groupby(["year", "pentad"]).prob_flash_drought.mean().reset_index()
-    d2020 = delta[delta.year == 2020]
-    peak2020_row = d2020.loc[d2020.prob_flash_drought.idxmax()] if len(d2020) else delta.iloc[-1]
-    t_peak2020 = int(times.index[(times.year == peak2020_row.year) & (times.pentad == peak2020_row.pentad)][0])
+    preds: pd.DataFrame,
+    times: pd.DataFrame,
+    focus: str,
+    meta_path: Path | None = None,
+    med_cut: float = 0.01,
+) -> tuple[int, int, dict[int, int], int]:
+    """Return (t0_initial, t_latest_batch, peaks_by_year, t_2020_peak) indices inside ``times``."""
+    by_pentad = preds.groupby(["year", "pentad"], as_index=False)["prob_flash_drought"].agg(
+        mean="mean", max="max"
+    )
+    peaks: dict[int, int] = {}
+    for yr in (2024, 2023, 2020, 2019):
+        sub = by_pentad[by_pentad["year"] == yr]
+        if len(sub):
+            pk = sub.sort_values(["max", "mean", "pentad"], ascending=[False, False, True]).iloc[0]
+            hit = times.index[(times.year == pk["year"]) & (times.pentad == pk["pentad"])]
+            if len(hit):
+                peaks[yr] = int(hit[0])
 
-    if focus == "2020_peak":
-        return t_peak2020, t_peak2020
-
+    t_peak2020 = peaks.get(2020, int(len(times) - 1))
+    t_latest = int(len(times) - 1)
     if meta_path is not None and meta_path.exists():
         try:
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            by = meta.get("batch_peak_year")
-            bp = meta.get("batch_peak_pentad")
+            by, bp = meta.get("batch_peak_year"), meta.get("batch_peak_pentad")
             hit = times.index[(times.year == by) & (times.pentad == bp)]
             if len(hit):
-                return int(hit[0]), t_peak2020
+                t_latest = int(hit[0])
         except (OSError, ValueError, TypeError):
             pass
 
-    return int(len(times) - 1), t_peak2020
+    if focus == "2020_peak":
+        return t_peak2020, t_latest, peaks, t_peak2020
+
+    # Open on Latest batch if it has any active alert; otherwise show the most recent drought peak
+    # so wet-season baselines (e.g., Dec 2025) don't hide historical events on first load.
+    latest_row = times.iloc[t_latest]
+    latest_max = by_pentad.loc[
+        (by_pentad["year"] == latest_row.year) & (by_pentad["pentad"] == latest_row.pentad), "max"
+    ]
+    has_latest_alert = bool(len(latest_max) and float(latest_max.iloc[0]) >= med_cut)
+    t0 = t_latest if has_latest_alert or not peaks else next(iter(peaks.values()))
+    return t0, t_latest, peaks, t_peak2020
 
 
 def generate_region_risk_map(
@@ -90,11 +110,11 @@ def generate_region_risk_map(
     times = (preds[["year", "pentad", "start_date", "end_date"]].drop_duplicates(["year", "pentad"])
              .sort_values(["year", "pentad"]).reset_index(drop=True))
     times["t"] = times.index
-    bins = risk_bins()
+    bins = map_risk_bins()
     layers = {k: _layer_payload(preds, Path(boundaries_dir), k, times, bins) for k in LEVELS}
 
     meta_path = predictions_csv.parent / "risk_map_meta.json"
-    t0, t_peak2020 = _resolve_focus_index(preds, times, focus, meta_path)
+    t0, t_latest, peaks, t_peak2020 = _resolve_focus_index(preds, times, focus, meta_path, med_cut=bins[0])
 
     points = preds.drop_duplicates("point_id")[["point_id", "lat", "lon"]].round(3).to_dict("records")
     payload = {
@@ -102,10 +122,11 @@ def generate_region_risk_map(
         "layers": layers,
         "points": points,
         "t0": t0,
-        "tLatest": int(len(times) - 1),
+        "tLatest": t_latest,
+        "peaks": peaks,
         "tPeak2020": t_peak2020,
         "colors": TIER_COLORS,
-        "bins": [b * 10000 for b in bins],
+        "bins": [round(b * 10000) for b in bins],
         "stroke": {"default": "#fafafa", "low": "#1f2933"},
     }
     html = TEMPLATE.replace("__DATA__", json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
@@ -242,10 +263,21 @@ TEMPLATE = r"""<!DOCTYPE html>
   }
   .jump-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-2);
+    gap: 5px;
     margin-top: var(--space-2);
-    margin-bottom: var(--space-2);
+    margin-bottom: var(--space-1);
+  }
+  .seg-row {
+    display: flex;
+    gap: 4px;
+    margin-top: var(--space-2);
+  }
+  .seg-row button {
+    flex: 1;
+    font-size: 11.5px;
+    padding: 4px 6px;
   }
   .row input[type=range] {
     flex: 1;
@@ -383,12 +415,13 @@ TEMPLATE = r"""<!DOCTYPE html>
 <div class="panel" id="ctrl">
   <span class="brand-tag">LightGBM Warning Threshold: __HIGH__%</span>
   <h2>Flash-drought onset risk (next 7 days)</h2>
-  <p class="sub">Calibrated probabilities from 34 ERA5-Land points, area-averaged per region.</p>
+  <p class="sub">Calibrated probabilities from 34 ERA5-Land points across Mekong Delta units.</p>
   <div id="levels"></div>
-  <div class="jump-row">
-    <button id="jump-latest" type="button" class="pill-primary">Latest batch</button>
-    <button id="jump-2020" type="button">2020 peak</button>
+  <div class="seg-row" role="group" aria-label="Region metric">
+    <button id="mode-max" type="button" class="pill-primary">Region peak</button>
+    <button id="mode-mean" type="button">Region average</button>
   </div>
+  <div class="jump-row" id="jumps"></div>
   <div class="row">
     <button id="prev" type="button" title="Previous pentad">&#9664;</button>
     <input id="slider" type="range" min="0" step="1" aria-label="Forecast pentad slider"/>
@@ -401,9 +434,9 @@ TEMPLATE = r"""<!DOCTYPE html>
   <div class="row"><label class="pts-toggle"><input type="checkbox" id="showpts"/> Show 34 ERA5-Land grid points</label></div>
 </div>
 <div class="panel" id="legend">
-  <div class="legend-title">Risk tier (region average)</div>
+  <div class="legend-title" id="leg-title">Risk tier (region peak)</div>
   <div class="leg-item"><span class="sw sw-high"></span>High: __HIGH__% or more (Warning tier)</div>
-  <div class="leg-item"><span class="sw sw-med"></span>Medium: __MED__% to __HIGH__%</div>
+  <div class="leg-item"><span class="sw sw-med"></span>Medium: __MED__% to __HIGH__% (Advisory)</div>
   <div class="leg-item"><span class="sw sw-low"></span>Low: under __MED__%</div>
   <div class="leg-item"><span class="sw sw-nodata"></span>No data</div>
   <div class="leg-item"><span class="sw sw-lowcov"></span>Low coverage: no point within __LOWKM__ km</div>
@@ -428,7 +461,7 @@ L.control.layers({'Light gray': lightGray, 'Street map': street, 'Satellite': sa
 
 const tierOf = v => v < 0 ? 'NO_DATA' : v >= D.bins[1] ? 'HIGH' : v >= D.bins[0] ? 'MEDIUM' : 'LOW';
 const pct = v => v < 0 ? 'n/a' : (v / 100).toFixed(2) + '%';
-let level = 'province_2025', t = D.t0, layer = null, timer = null;
+let level = 'province_2025', aggMode = 'max', t = D.t0, layer = null, timer = null;
 
 const levelsEl = document.getElementById('levels');
 Object.entries(D.layers).forEach(([k, L0]) => {
@@ -437,19 +470,31 @@ Object.entries(D.layers).forEach(([k, L0]) => {
 });
 levelsEl.addEventListener('change', e => { level = e.target.value; draw(); });
 
+const jumpsEl = document.getElementById('jumps');
+const jumpDefs = [['Latest', D.tLatest], ...Object.entries(D.peaks || {}).map(([y, idx]) => [`${y} peak`, idx])];
+jumpDefs.forEach(([label, idx]) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = label;
+  b.dataset.t = String(idx);
+  b.onclick = () => { t = idx; update(); };
+  jumpsEl.appendChild(b);
+});
+
 function style(f) {
-  const p = f.properties, v = D.layers[level].mean[p.rid][t];
+  const p = f.properties, v = D.layers[level][aggMode][p.rid][t];
   const low = p.coverage === 'low';
   return {fillColor: D.colors[tierOf(v)], fillOpacity: low ? 0.5 : 0.78,
           color: low ? D.stroke.low : D.stroke.default, weight: low ? 1.5 : 1, dashArray: low ? '4 3' : null};
 }
 function tip(f) {
-  const p = f.properties, Ld = D.layers[level], v = Ld.mean[p.rid][t], mx = Ld.max[p.rid][t];
+  const p = f.properties, Ld = D.layers[level], mn = Ld.mean[p.rid][t], mx = Ld.max[p.rid][t];
+  const active = aggMode === 'max' ? mx : mn;
   const parent = level === 'district_pre2025' ? `District of ${p.province} (now ${p.province_2025} province)`
                : level === 'province_2025' ? `Merged from: ${p.former_provinces}`
                : `Since July 2025: part of ${p.province_2025}`;
   return `<div class="rt"><b>${p.name}</b><br>${parent}<br>`
-       + `Risk: <b>${tierOf(v).replace('_', ' ')}</b> (average ${pct(v)}, highest point ${pct(mx)})<br>`
+       + `Risk: <b>${tierOf(active).replace('_', ' ')}</b> (peak ${pct(mx)}, average ${pct(mn)})<br>`
        + `Grid points inside: ${p.n_points_inside}; nearest: ${p.nearest_point_km} km (${p.coverage})</div>`;
 }
 function draw() {
@@ -463,7 +508,7 @@ function update() {
   layer.setStyle(style);
   const [y, p, s, e] = D.times[t];
   document.getElementById('date').textContent = `Pentad ${p}, ${y} (${s} to ${e})`;
-  const vals = Object.values(D.layers[level].mean).map(a => a[t]);
+  const vals = Object.values(D.layers[level][aggMode]).map(a => a[t]);
   const n = k => vals.filter(v => tierOf(v) === k).length;
   const hi = n('HIGH'), med = n('MEDIUM'), lo = n('LOW'), tot = vals.length || 1;
   document.getElementById('summary').textContent =
@@ -472,19 +517,22 @@ function update() {
     `<div class="tier-seg-high" style="width:${(hi / tot * 100).toFixed(1)}%"></div>`
     + `<div class="tier-seg-med" style="width:${(med / tot * 100).toFixed(1)}%"></div>`
     + `<div class="tier-seg-low" style="width:${(lo / tot * 100).toFixed(1)}%"></div>`;
+  document.getElementById('leg-title').textContent =
+    aggMode === 'max' ? 'Risk tier (region peak)' : 'Risk tier (region average)';
+  document.getElementById('mode-max').classList.toggle('pill-primary', aggMode === 'max');
+  document.getElementById('mode-mean').classList.toggle('pill-primary', aggMode === 'mean');
+  Array.from(jumpsEl.children).forEach(b => b.classList.toggle('pill-primary', Number(b.dataset.t) === t));
   slider.value = t;
   document.getElementById('prev').disabled = t <= 0;
   document.getElementById('next').disabled = t >= D.times.length - 1;
-  document.getElementById('jump-latest').classList.toggle('pill-primary', t === D.t0);
-  document.getElementById('jump-2020').classList.toggle('pill-primary', t === D.tPeak2020);
 }
+document.getElementById('mode-max').onclick = () => { aggMode = 'max'; update(); };
+document.getElementById('mode-mean').onclick = () => { aggMode = 'mean'; update(); };
 const slider = document.getElementById('slider');
 slider.max = D.times.length - 1;
 slider.addEventListener('input', e => { t = +e.target.value; update(); });
 document.getElementById('prev').onclick = () => { t = Math.max(0, t - 1); update(); };
 document.getElementById('next').onclick = () => { t = Math.min(D.times.length - 1, t + 1); update(); };
-document.getElementById('jump-latest').onclick = () => { t = D.t0; update(); };
-document.getElementById('jump-2020').onclick = () => { t = D.tPeak2020; update(); };
 document.getElementById('play').onclick = e => {
   if (timer) { clearInterval(timer); timer = null; e.target.textContent = 'Play'; return; }
   e.target.textContent = 'Pause';
