@@ -93,8 +93,10 @@ def test_peak_score_mode_and_html_controls(tmp_path):
          "start_date": "2024-03-27", "end_date": "2024-03-31", "prob_flash_drought": 0.06},
         {"point_id": "pt_9.9_106.6", "lat": 9.9, "lon": 106.6, "year": 2025, "pentad": 72,
          "start_date": "2025-12-22", "end_date": "2025-12-26", "prob_flash_drought": 0.001},
+        {"point_id": "pt_9.9_106.6", "lat": 9.9, "lon": 106.6, "year": 2026, "pentad": 20,
+         "start_date": "2026-04-06", "end_date": "2026-04-10", "prob_flash_drought": 0.047},
     ])
     df_real.to_csv(csv_path, index=False)
     html_out = generate_region_risk_map(csv_path, tmp_path / "map.html")
     html = html_out.read_text(encoding="utf-8")
-    assert "Region peak" in html and "Region average" in html and "2024" in html
+    assert "Region peak" in html and "Region average" in html and '"2026"' in html and '"2024"' in html

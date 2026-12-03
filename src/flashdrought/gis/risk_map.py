@@ -64,7 +64,7 @@ def _resolve_focus_index(
         mean="mean", max="max"
     )
     peaks: dict[int, int] = {}
-    for yr in (2024, 2023, 2020, 2019):
+    for yr in (2026, 2024, 2023, 2020, 2019):
         sub = by_pentad[by_pentad["year"] == yr]
         if len(sub):
             pk = sub.sort_values(["max", "mean", "pentad"], ascending=[False, False, True]).iloc[0]
@@ -74,27 +74,28 @@ def _resolve_focus_index(
 
     t_peak2020 = peaks.get(2020, int(len(times) - 1))
     t_latest = int(len(times) - 1)
+    t_batch_focus = t_latest
     if meta_path is not None and meta_path.exists():
         try:
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
             by, bp = meta.get("batch_peak_year"), meta.get("batch_peak_pentad")
             hit = times.index[(times.year == by) & (times.pentad == bp)]
             if len(hit):
-                t_latest = int(hit[0])
+                t_batch_focus = int(hit[0])
         except (OSError, ValueError, TypeError):
             pass
 
     if focus == "2020_peak":
         return t_peak2020, t_latest, peaks, t_peak2020
 
-    # Open on Latest batch if it has any active alert; otherwise show the most recent drought peak
+    # Open on Latest batch focus if it has any active alert; otherwise show the most recent drought peak
     # so wet-season baselines (e.g., Dec 2025) don't hide historical events on first load.
-    latest_row = times.iloc[t_latest]
-    latest_max = by_pentad.loc[
-        (by_pentad["year"] == latest_row.year) & (by_pentad["pentad"] == latest_row.pentad), "max"
+    batch_row = times.iloc[t_batch_focus]
+    batch_max = by_pentad.loc[
+        (by_pentad["year"] == batch_row.year) & (by_pentad["pentad"] == batch_row.pentad), "max"
     ]
-    has_latest_alert = bool(len(latest_max) and float(latest_max.iloc[0]) >= med_cut)
-    t0 = t_latest if has_latest_alert or not peaks else next(iter(peaks.values()))
+    has_latest_alert = bool(len(batch_max) and float(batch_max.iloc[0]) >= med_cut)
+    t0 = t_batch_focus if has_latest_alert or not peaks else next(iter(peaks.values()))
     return t0, t_latest, peaks, t_peak2020
 
 
