@@ -1,0 +1,12 @@
+{
+  "generated_utc": "2026-12-04T02:13:06.918409+00:00",
+  "threshold": 0.038316582914572864,
+  "calibrator_type": "isotonic",
+  "rows": 19618,
+  "latest_year": 2026,
+  "latest_pentad": 66,
+  "latest_start_date": "2026-11-22",
+  "latest_end_date": "2026-11-26",
+  "batch_peak_year": 2026,
+  "batch_peak_pentad": 22
+}
